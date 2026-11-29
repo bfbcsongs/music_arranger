@@ -16,7 +16,7 @@
     --wave: #38bdf8;
     --warn: #ffab00;
     --danger: #ff5252;
-    --marker: #e879f9;
+    --marker: #ffffff;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
@@ -59,7 +59,7 @@
   .btn-primary { background: var(--accent); color: #000; border: none; }
   .btn-warn { background: var(--warn); color: #000; border: none; }
   .btn-blue { background: var(--wave); color: #000; border: none; }
-  .btn-marker { background: var(--marker); color: #000; border: none; }
+  .btn-marker { background: #e879f9; color: #000; border: none; }
   .btn-danger { background: rgba(255, 82, 82, 0.15); color: var(--danger); border-color: var(--danger); }
   .btn-sm { padding: 6px 9px; font-size: 0.74rem; }
 
@@ -94,7 +94,7 @@
   }
   .marker-pill {
     padding: 5px 10px; border-radius: 14px; font-weight: 700;
-    background: rgba(232, 121, 249, 0.16); color: var(--marker);
+    background: rgba(232, 121, 249, 0.16); color: #e879f9;
     border: 1px solid rgba(232, 121, 249, 0.5);
     font-family: monospace; cursor: pointer;
   }
@@ -176,7 +176,7 @@
     <canvas id="waveCanvas"></canvas>
   </div>
   <div class="wave-hint">
-    <span>Drag wave • Drag clip up/down across Layers 1–3 • Drag clip tail [ / ] to reach marker</span>
+    <span>Drag wave • Drag clip across layers • Drag tail ] to exact ◆ mark spot</span>
     <span id="selectedClipBadge" style="color:var(--accent);">Selected: None</span>
   </div>
   <div class="meta-bar">
@@ -190,9 +190,9 @@
     <button class="btn btn-sm" id="zoomBtn" type="button">Zoom: 1x</button>
   </div>
 
-  <!-- Wave-Attached Marker: scrolls with wave; tap again to replace or remove -->
+  <!-- Diamond Marker: attached to exact wave time; appears when split clip / tail reaches its exact spot -->
   <div class="marker-bar">
-    <span class="marker-pill" id="markerStatusPill" title="Tap to jump wave to marker">WAVE MARKER: NONE</span>
+    <span class="marker-pill" id="markerStatusPill" title="Tap to jump wave to diamond marker">◆ MARKER: NONE</span>
     <div style="display:flex; gap:5px;">
       <button class="btn btn-marker btn-sm" id="markerBtn" type="button">◆ Marker</button>
       <button class="btn btn-danger btn-sm" id="removeMarkerBtn" type="button" style="display:none;">✕ Remove</button>
@@ -229,10 +229,10 @@
 
   // Segments: { id, name, start, end, layer (0..2), gain, fadeIn, fadeOut }
   let segments = [];
-  // Wave-attached marker: { time, appeared } or null
+  // Wave diamond marker: { time, revealed } or null
   let waveMarker = null;
 
-  // Drag modes: null | 'wave' | 'clip-layer' | 'seg-end' | 'seg-start'
+  // Drag modes: null | 'wave' | 'clip-layer' | 'seg-end'
   let dragMode = null;
   let dragSegId = null;
   let dragStartX = 0;
@@ -275,24 +275,28 @@
     selectedClipBadge.textContent = sel ? `Selected: ${sel.name} (L${(sel.layer || 0) + 1})` : 'Selected: None';
   }
 
-  function isMarkerReachedByClip(seg) {
+  function isSegCoveringMarker(seg) {
     if (!waveMarker || !seg) return false;
     const tol = 0.04;
     return waveMarker.time >= seg.start - tol && waveMarker.time <= seg.end + tol;
   }
 
+  function shouldDiamondAppear() {
+    if (!waveMarker) return false;
+    return waveMarker.revealed || segments.some(s => isSegCoveringMarker(s));
+  }
+
   function updateMarkerUI() {
     if (!waveMarker) {
-      markerStatusPill.textContent = 'WAVE MARKER: NONE';
+      markerStatusPill.textContent = '◆ MARKER: NONE';
       markerStatusPill.className = 'marker-pill';
       markerBtn.textContent = '◆ Marker';
       removeMarkerBtn.style.display = 'none';
     } else {
-      const sel = segments.find(s => s.id === selectedSegId);
-      const reached = waveMarker.appeared || isMarkerReachedByClip(sel);
-      markerStatusPill.textContent = `MARK @ ${fmtTime(waveMarker.time)}${reached ? ' • REACHED' : ''}`;
-      markerStatusPill.className = 'marker-pill' + (reached ? ' appeared' : '');
-      markerBtn.textContent = '◆ Replace Marker';
+      const appeared = shouldDiamondAppear();
+      markerStatusPill.textContent = `◆ MARK @ ${fmtTime(waveMarker.time)}${appeared ? ' • VISIBLE' : ''}`;
+      markerStatusPill.className = 'marker-pill' + (appeared ? ' appeared' : '');
+      markerBtn.textContent = '◆ Replace';
       removeMarkerBtn.style.display = 'inline-block';
     }
   }
@@ -381,7 +385,7 @@
       if (savedName) currentFileName = savedName;
       fileNameEl.textContent = currentFileName;
       if (savedMarker && typeof savedMarker.time === 'number') {
-        waveMarker = { time: savedMarker.time, appeared: !!savedMarker.appeared };
+        waveMarker = { time: savedMarker.time, revealed: !!savedMarker.revealed };
       }
 
       if (savedAudio) {
@@ -534,21 +538,20 @@
     return Math.min(sourceBuffer.duration, playStartPos + (audioCtx.currentTime - playStartCtx));
   }
 
-  // Marker attaches to the wave at the current center time; scrolls with the wave
   function setOrReplaceWaveMarker() {
     if (!sourceBuffer) return;
     const pos = getLivePos();
     const wasExisting = !!waveMarker;
-    const anyClipCovers = segments.some(s => pos >= s.start - 0.04 && pos <= s.end + 0.04);
+    const covered = segments.some(s => pos >= s.start - 0.04 && pos <= s.end + 0.04);
     waveMarker = {
       time: pos,
-      appeared: anyClipCovers
+      revealed: covered
     };
     updateMarkerUI();
     renderSegments();
     setStorageBanner('granted', wasExisting
-      ? `Wave marker replaced & attached at ${fmtTime(pos)}.`
-      : `Wave marker attached at ${fmtTime(pos)} — scrolls with wave.`);
+      ? `◆ Marker replaced at ${fmtTime(pos)}.`
+      : `◆ Marker placed at ${fmtTime(pos)} — appears when a split clip or tail reaches this exact area.`);
     autoSave(false);
     drawWave();
   }
@@ -557,18 +560,16 @@
     waveMarker = null;
     updateMarkerUI();
     renderSegments();
-    setStorageBanner('', 'Wave marker removed.');
+    setStorageBanner('', '◆ Marker removed.');
     autoSave(false);
     drawWave();
   }
 
-  function checkMarkerTailReach(seg) {
+  function syncMarkerRevealWithSeg(seg) {
     if (!waveMarker || !seg) return;
-    if (isMarkerReachedByClip(seg)) {
-      if (!waveMarker.appeared) {
-        waveMarker.appeared = true;
-        setStorageBanner('granted', `Tail reached marker at ${fmtTime(waveMarker.time)} — marker appeared!`);
-      }
+    if (isSegCoveringMarker(seg) && !waveMarker.revealed) {
+      waveMarker.revealed = true;
+      setStorageBanner('granted', `◆ Marker appeared at ${fmtTime(waveMarker.time)}!`);
     }
     updateMarkerUI();
   }
@@ -610,9 +611,9 @@
     segments.splice(idx, 1, partA, partB);
     selectedSegId = partB.id;
     updateSelectedBadge();
-    checkMarkerTailReach(partA);
-    checkMarkerTailReach(partB);
-    setStorageBanner('granted', `Split at ${fmtTime(pos)}. Drag tail [ / ] to reach marker or drag clip across layers.`);
+    syncMarkerRevealWithSeg(partA);
+    syncMarkerRevealWithSeg(partB);
+    setStorageBanner('granted', `Split at ${fmtTime(pos)}. Drag clip across layers or drag tail ] to ◆ mark area.`);
     autoSave(false);
     renderSegments();
     updateReadouts();
@@ -623,6 +624,7 @@
     const clamped = Math.max(0, Math.min(NUM_LAYERS - 1, newLayer));
     if (seg.layer === clamped) return;
     seg.layer = clamped;
+    syncMarkerRevealWithSeg(seg);
     updateSelectedBadge();
     autoSave(false);
     renderSegments();
@@ -718,10 +720,10 @@
 
       card.append(top, timeInfo);
 
-      if (waveMarker && isMarkerReachedByClip(seg)) {
+      if (waveMarker && isSegCoveringMarker(seg)) {
         const note = document.createElement('div');
         note.className = 'seg-reached-note';
-        note.textContent = `◆ Marker reached @ ${fmtTime(waveMarker.time)}`;
+        note.textContent = `◆ Marker at ${fmtTime(waveMarker.time)}`;
         card.appendChild(note);
       }
 
@@ -871,7 +873,7 @@
     if (Array.isArray(data.segments)) {
       segments = data.segments.map(s => ({ ...s, layer: typeof s.layer === 'number' ? s.layer : 0 }));
       waveMarker = data.waveMarker && typeof data.waveMarker.time === 'number'
-        ? { time: data.waveMarker.time, appeared: !!data.waveMarker.appeared }
+        ? { time: data.waveMarker.time, revealed: !!data.waveMarker.revealed }
         : null;
       if (data.fileName) { currentFileName = data.fileName; fileNameEl.textContent = currentFileName; }
       selectedSegId = segments[0]?.id || null;
@@ -897,6 +899,24 @@
     const viewStart = pos - centerCssX * secPerPx;
     const viewEnd = pos + (cssWidth - centerCssX) * secPerPx;
     return { totalDur, pos, visibleDur, secPerPx, centerCssX, viewStart, viewEnd };
+  }
+
+  // Draws diamond (◆) at exact marker time position on the wave
+  function drawDiamondAt(mx, centerY, dpr, active) {
+    const r = (active ? 8 : 6) * dpr;
+    wctx.save();
+    wctx.fillStyle = active ? '#ffffff' : 'rgba(255, 255, 255, 0.45)';
+    wctx.strokeStyle = active ? '#00e676' : '#e879f9';
+    wctx.lineWidth = 2 * dpr;
+    wctx.beginPath();
+    wctx.moveTo(mx, centerY - r);
+    wctx.lineTo(mx + r, centerY);
+    wctx.lineTo(mx, centerY + r);
+    wctx.lineTo(mx - r, centerY);
+    wctx.closePath();
+    wctx.fill();
+    wctx.stroke();
+    wctx.restore();
   }
 
   function drawWave() {
@@ -935,7 +955,7 @@
     const chan = sourceBuffer.getChannelData(0);
     const sr = sourceBuffer.sampleRate;
 
-    // Draw full scrolling wave
+    // Background full wave
     wctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
     for (let px = 0; px < w; px++) {
       const tStart = viewStart + (px / dpr) * secPerPx;
@@ -956,7 +976,7 @@
       wctx.fillRect(px, top, Math.max(1, dpr * 0.8), Math.max(1.5 * dpr, bot - top));
     }
 
-    // Draw split clips on their respective vertical layer lanes + tail drag handles
+    // Split clips across layers + tail ']' handle
     segments.forEach((seg) => {
       const layerIdx = seg.layer || 0;
       const laneTop = layerIdx * layerH + 2 * dpr;
@@ -973,7 +993,6 @@
       wctx.lineWidth = (isSel ? 2 : 1.3) * dpr;
       wctx.strokeRect(x1, laneTop, x2 - x1, laneHeight);
 
-      // Wave inside clip lane
       wctx.fillStyle = isSel ? '#00e676' : '#38bdf8';
       const pStart = Math.max(0, Math.floor(x1));
       const pEnd = Math.min(w, Math.ceil(x2));
@@ -998,7 +1017,6 @@
         wctx.fillRect(px, wyTop, Math.max(1, dpr * 0.8), Math.max(1.5 * dpr, wyBot - wyTop));
       }
 
-      // Tail drag handle ']' at right end of clip
       if (seg.end >= viewStart && seg.end <= viewEnd) {
         const rawEx = ((seg.end - viewStart) / secPerPx) * dpr;
         wctx.fillStyle = isSel ? '#00e676' : '#ffab00';
@@ -1013,27 +1031,14 @@
       wctx.fillText(seg.name, x1 + 4 * dpr, laneTop + 11 * dpr);
     });
 
-    // Wave-attached marker: scrolls with wave; appears brightly when tail reaches mark area
+    // Diamond marker appears at exact marker spot on wave when clip/tail reaches it or revealed
     if (waveMarker && waveMarker.time >= viewStart && waveMarker.time <= viewEnd) {
       const mx = ((waveMarker.time - viewStart) / secPerPx) * dpr;
-      const reachedByAny = waveMarker.appeared || segments.some(s => isMarkerReachedByClip(s));
-      wctx.save();
-      wctx.setLineDash([4 * dpr, 3 * dpr]);
-      wctx.strokeStyle = reachedByAny ? '#00e676' : '#e879f9';
-      wctx.lineWidth = (reachedByAny ? 2.5 : 1.8) * dpr;
-      wctx.beginPath(); wctx.moveTo(mx, 0); wctx.lineTo(mx, h); wctx.stroke();
-      wctx.restore();
-
-      wctx.fillStyle = reachedByAny ? '#00e676' : '#e879f9';
-      wctx.beginPath();
-      wctx.arc(mx, 10 * dpr, (reachedByAny ? 6 : 4.5) * dpr, 0, Math.PI * 2);
-      wctx.fill();
-
-      wctx.font = `bold ${10 * dpr}px sans-serif`;
-      wctx.fillText(reachedByAny ? `◆ MARK (${fmtTime(waveMarker.time)})` : `◆ ${fmtTime(waveMarker.time)}`, mx + 7 * dpr, 13 * dpr);
+      const active = shouldDiamondAppear();
+      drawDiamondAt(mx, h * 0.5, dpr, active);
     }
 
-    // Fixed Center Split / Playhead Line
+    // Fixed Center Line
     wctx.strokeStyle = '#ff5252';
     wctx.lineWidth = 2.2 * dpr;
     wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
@@ -1072,7 +1077,6 @@
     const cssX = clientX - rect.left;
     const cssY = clientY - rect.top;
 
-    // 1. Check if grabbing tail ']' handle to drag/extend split clip toward marker
     const tailSeg = hitTestTailHandle(cssX, cssY, rect);
     if (tailSeg) {
       wasPlayingBeforeDrag = isPlaying;
@@ -1090,7 +1094,6 @@
       return;
     }
 
-    // 2. Check if grabbing clip body to drag across layers (L1-L3) or scroll wave
     const hitClip = hitTestClipInLayer(cssX, cssY, rect);
     if (hitClip) {
       selectedSegId = hitClip.id;
@@ -1125,7 +1128,7 @@
       if (!seg) return;
       const newEnd = Math.max(seg.start + 0.05, Math.min(totalDur, dragStartTimeVal + dx * secPerPx));
       seg.end = newEnd;
-      checkMarkerTailReach(seg);
+      syncMarkerRevealWithSeg(seg);
       renderSegments();
       drawWave();
     } else if (dragMode === 'clip-layer') {
@@ -1135,6 +1138,7 @@
         const targetLayer = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cssY / rect.height) * NUM_LAYERS)));
         if (seg.layer !== targetLayer) {
           seg.layer = targetLayer;
+          syncMarkerRevealWithSeg(seg);
           updateSelectedBadge();
           renderSegments();
         }
