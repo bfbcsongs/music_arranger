@@ -16,6 +16,7 @@
     --wave: #38bdf8;
     --warn: #ffab00;
     --danger: #ff5252;
+    --marker: #e879f9;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
@@ -58,6 +59,7 @@
   .btn-primary { background: var(--accent); color: #000; border: none; }
   .btn-warn { background: var(--warn); color: #000; border: none; }
   .btn-blue { background: var(--wave); color: #000; border: none; }
+  .btn-marker { background: var(--marker); color: #000; border: none; }
   .btn-danger { background: rgba(255, 82, 82, 0.15); color: var(--danger); border-color: var(--danger); }
   .btn-sm { padding: 6px 9px; font-size: 0.74rem; }
 
@@ -66,19 +68,51 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .wave-box {
-    position: relative; width: 100%; height: 145px;
+    position: relative; width: 100%; height: 160px;
     background: #090c10; border: 1px solid var(--border);
     border-radius: 8px; overflow: hidden;
     touch-action: none; cursor: grab;
   }
   .wave-box.dragging { cursor: grabbing; border-color: var(--accent); }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .wave-hint {
+    font-size: 0.7rem; color: var(--muted); margin-top: 5px;
+    display: flex; justify-content: space-between; gap: 6px;
+  }
   .meta-bar {
     display: flex; justify-content: space-between; align-items: center;
-    margin-top: 8px; font-family: monospace; font-size: 0.82rem; color: var(--wave);
+    margin-top: 6px; font-family: monospace; font-size: 0.82rem; color: var(--wave);
   }
   .transport-grid {
     display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px;
+  }
+
+  .marker-bar {
+    display: flex; gap: 6px; margin-top: 8px; padding-top: 8px;
+    border-top: 1px solid var(--border); align-items: center;
+  }
+  select, input[type="text"] {
+    background: #0d1117; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 9px; font-size: 0.8rem; outline: none;
+  }
+  input[type="text"] { flex: 1; min-width: 0; }
+
+  .marker-chips {
+    display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px;
+  }
+  .m-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 9px; border-radius: 16px; font-size: 0.74rem; font-weight: 700;
+    background: rgba(232, 121, 249, 0.14); color: var(--marker);
+    border: 1px solid rgba(232, 121, 249, 0.45); cursor: pointer;
+  }
+  .m-chip.reached {
+    background: rgba(0, 230, 118, 0.22); color: var(--accent);
+    border-color: var(--accent); box-shadow: 0 0 8px rgba(0, 230, 118, 0.35);
+  }
+  .m-chip .del-m {
+    background: none; border: none; color: inherit; font-weight: 800;
+    cursor: pointer; padding: 0 2px; font-size: 0.8rem;
   }
 
   .seg-list {
@@ -106,6 +140,10 @@
   .seg-time {
     font-family: monospace; font-size: 0.75rem; color: var(--muted);
     margin: 4px 0 8px 6px;
+  }
+  .seg-reached-note {
+    font-size: 0.72rem; color: var(--accent); font-weight: 600;
+    margin: 0 0 8px 6px;
   }
   .seg-controls {
     display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;
@@ -149,9 +187,13 @@
   <div class="wave-box" id="waveBox">
     <canvas id="waveCanvas"></canvas>
   </div>
+  <div class="wave-hint">
+    <span>Drag wave • Drag [ / ] edges • Markers reveal when tail reaches mark</span>
+    <span id="selectedClipBadge" style="color:var(--accent);">Selected: None</span>
+  </div>
   <div class="meta-bar">
     <span id="timeReadout">00:00.00 / 00:00.00</span>
-    <span id="segCountReadout">0 Clips</span>
+    <span id="segCountReadout">0 Clips • 0 Marks</span>
   </div>
   <div class="transport-grid">
     <button class="btn btn-primary" id="playBtn" type="button">▶ Play</button>
@@ -159,6 +201,21 @@
     <button class="btn btn-warn" id="splitBtn" type="button">✂ Split Here</button>
     <button class="btn btn-sm" id="zoomBtn" type="button">Zoom: 1x</button>
   </div>
+
+  <!-- Marker Creator & Detected Markers -->
+  <div class="marker-bar">
+    <select id="markerPreset">
+      <option value="INTRO">INTRO</option>
+      <option value="VERSE 1">VERSE 1</option>
+      <option value="CHORUS" selected>CHORUS</option>
+      <option value="VERSE 2">VERSE 2</option>
+      <option value="BRIDGE">BRIDGE</option>
+      <option value="OUTRO">OUTRO</option>
+    </select>
+    <input type="text" id="markerCustom" placeholder="Custom marker name...">
+    <button class="btn btn-marker btn-sm" id="addMarkerBtn" type="button">+ MARK</button>
+  </div>
+  <div class="marker-chips" id="markerChips"></div>
 </div>
 
 <div class="panel" style="flex:1;">
@@ -185,12 +242,17 @@
   let activePlayingSegId = null;
   let selectedSegId = null;
   let zoom = 1;
-  let segments = [];
 
-  // Waveform drag state (wave scrolls under fixed center line)
-  let isDraggingWave = false;
+  // Segments: { id, name, start, end, gain, fadeIn, fadeOut }
+  let segments = [];
+  // Markers: { id, name, time, revealedByTail }
+  let markers = [];
+
+  let dragMode = null; // null | 'wave' | 'seg-start' | 'seg-end'
+  let dragSegId = null;
   let dragStartX = 0;
   let dragStartCursorPos = 0;
+  let dragStartTimeVal = 0;
   let wasPlayingBeforeDrag = false;
 
   const storageNotif = document.getElementById('storageNotif');
@@ -205,18 +267,56 @@
   const waveBox = document.getElementById('waveBox');
   const waveCanvas = document.getElementById('waveCanvas');
   const wctx = waveCanvas.getContext('2d');
+  const selectedClipBadge = document.getElementById('selectedClipBadge');
   const timeReadout = document.getElementById('timeReadout');
   const segCountReadout = document.getElementById('segCountReadout');
   const playBtn = document.getElementById('playBtn');
   const pauseBtn = document.getElementById('pauseBtn');
   const splitBtn = document.getElementById('splitBtn');
   const zoomBtn = document.getElementById('zoomBtn');
+  const markerPreset = document.getElementById('markerPreset');
+  const markerCustom = document.getElementById('markerCustom');
+  const addMarkerBtn = document.getElementById('addMarkerBtn');
+  const markerChips = document.getElementById('markerChips');
   const exportAllBtn = document.getElementById('exportAllBtn');
   const segList = document.getElementById('segList');
 
   function setStorageBanner(type, text) {
     storageNotif.className = 'storage-notif' + (type ? ' ' + type : '');
     storageMsg.textContent = text;
+  }
+
+  function updateSelectedBadge() {
+    const sel = segments.find(s => s.id === selectedSegId);
+    selectedClipBadge.textContent = sel ? `Selected: ${sel.name}` : 'Selected: None';
+  }
+
+  // Detect markers that fall inside or are reached by a clip's tail/range
+  function getMarkersInClip(seg) {
+    if (!seg) return [];
+    const tol = 0.04;
+    return markers.filter(m => m.time >= seg.start - tol && m.time <= seg.end + tol);
+  }
+
+  function detectTailReachedMarkers(seg) {
+    if (!seg) return [];
+    const reached = [];
+    const tol = 0.05;
+    markers.forEach(m => {
+      if (m.time >= seg.start - tol && m.time <= seg.end + tol) {
+        if (!m.revealedByTail) {
+          m.revealedByTail = true;
+          reached.push(m);
+        } else {
+          reached.push(m);
+        }
+      }
+    });
+    if (reached.length > 0) {
+      const names = reached.map(m => `${m.name} (${fmtTime(m.time)})`).join(', ');
+      setStorageBanner('granted', `Tail reached marker: ${names}`);
+    }
+    return reached;
   }
 
   async function requestLocalAudioStorageAndBrowse() {
@@ -241,7 +341,6 @@
         return;
       }
     }
-
     mp3Input.value = '';
     mp3Input.click();
   }
@@ -272,6 +371,7 @@
       const tx = db.transaction(STORE, 'readwrite');
       const store = tx.objectStore(STORE);
       store.put(segments, 'segments');
+      store.put(markers, 'markers');
       store.put(currentFileName, 'fileName');
       store.put(cursorPos, 'cursorPos');
       if (includeAudio && rawArrayBuffer) {
@@ -297,10 +397,12 @@
       const savedAudio = await getItem('rawAudio');
       const savedName = await getItem('fileName');
       const savedSegs = await getItem('segments');
+      const savedMarkers = await getItem('markers');
       const savedCursor = await getItem('cursorPos');
 
       if (savedName) currentFileName = savedName;
       fileNameEl.textContent = currentFileName;
+      if (Array.isArray(savedMarkers)) markers = savedMarkers;
 
       if (savedAudio) {
         rawArrayBuffer = savedAudio;
@@ -315,6 +417,8 @@
     } catch (e) {
       saveStatus.textContent = 'Ready';
     }
+    updateSelectedBadge();
+    renderMarkers();
     renderSegments();
     updateReadouts();
     drawWave();
@@ -365,8 +469,11 @@
         fadeIn: 0,
         fadeOut: 0
       }];
+      markers = [];
       selectedSegId = segments[0].id;
     }
+    updateSelectedBadge();
+    renderMarkers();
     renderSegments();
     updateReadouts();
     drawWave();
@@ -441,24 +548,125 @@
 
   function getLivePos() {
     if (!sourceBuffer) return 0;
-    if (isDraggingWave) return cursorPos;
+    if (dragMode === 'wave') return cursorPos;
     if (!isPlaying || !audioCtx) return cursorPos;
     return Math.min(sourceBuffer.duration, playStartPos + (audioCtx.currentTime - playStartCtx));
   }
 
-  function splitAtCursor() {
+  function addMarkerAtCursor() {
     if (!sourceBuffer) return;
     const pos = getLivePos();
-    const idx = segments.findIndex(s => pos > s.start + 0.05 && pos < s.end - 0.05);
-    if (idx === -1) return;
+    const name = (markerCustom.value.trim() || markerPreset.value).toUpperCase();
+    const newMarker = {
+      id: uid(),
+      name,
+      time: pos,
+      revealedByTail: true
+    };
+    markers.push(newMarker);
+    markers.sort((a, b) => a.time - b.time);
+    markerCustom.value = '';
+    setStorageBanner('granted', `Marker "${name}" set at ${fmtTime(pos)}.`);
+    autoSave(false);
+    renderMarkers();
+    renderSegments();
+    updateReadouts();
+    drawWave();
+  }
+
+  function deleteMarker(markerId) {
+    markers = markers.filter(m => m.id !== markerId);
+    autoSave(false);
+    renderMarkers();
+    renderSegments();
+    updateReadouts();
+    drawWave();
+  }
+
+  function renderMarkers() {
+    markerChips.innerHTML = '';
+    if (markers.length === 0) {
+      markerChips.innerHTML = `<span style="font-size:0.72rem;color:var(--muted);">No markers yet. Move wave to a part & tap + MARK.</span>`;
+      return;
+    }
+    const selSeg = segments.find(s => s.id === selectedSegId);
+    const inSelIds = new Set(getMarkersInClip(selSeg).map(m => m.id));
+
+    markers.forEach((m) => {
+      const chip = document.createElement('div');
+      chip.className = 'm-chip' + (inSelIds.has(m.id) ? ' reached' : '');
+      chip.title = 'Tap to move wave to marker';
+      chip.onclick = () => {
+        if (!sourceBuffer) return;
+        if (isPlaying) stopPlayback(false);
+        cursorPos = m.time;
+        updateReadouts();
+        drawWave();
+        autoSave(false);
+      };
+
+      const label = document.createElement('span');
+      label.textContent = `◆ ${m.name} (${fmtTime(m.time)})`;
+
+      const del = document.createElement('button');
+      del.className = 'del-m';
+      del.textContent = '×';
+      del.onclick = (e) => {
+        e.stopPropagation();
+        deleteMarker(m.id);
+      };
+
+      chip.append(label, del);
+      markerChips.appendChild(chip);
+    });
+  }
+
+  function splitAtCursor() {
+    if (!sourceBuffer) {
+      setStorageBanner('error', 'Load an MP3 file first before splitting.');
+      return;
+    }
+    const pos = getLivePos();
+    if (segments.length === 0) {
+      segments.push({
+        id: uid(),
+        name: 'Full Track',
+        start: 0,
+        end: sourceBuffer.duration,
+        gain: 1.0,
+        fadeIn: 0,
+        fadeOut: 0
+      });
+    }
+
+    let idx = segments.findIndex(s => s.id === selectedSegId && pos > s.start + 0.02 && pos < s.end - 0.02);
+    if (idx === -1) {
+      idx = segments.findIndex(s => pos > s.start + 0.02 && pos < s.end - 0.02);
+    }
+
+    if (idx === -1) {
+      setStorageBanner('error', `Move/drag wave inside a clip range (${fmtTime(pos)}) before pressing Split Here.`);
+      return;
+    }
 
     const target = segments[idx];
-    const partA = { ...target, id: uid(), name: `${target.name} (A)`, end: pos };
-    const partB = { ...target, id: uid(), name: `${target.name} (B)`, start: pos };
+    const partA = { ...target, id: uid(), name: `${target.name} 1`, end: pos };
+    const partB = { ...target, id: uid(), name: `${target.name} 2`, start: pos };
 
     segments.splice(idx, 1, partA, partB);
     selectedSegId = partB.id;
+    updateSelectedBadge();
+
+    const nearMarkers = markers.filter(m => Math.abs(m.time - pos) <= 0.25);
+    if (nearMarkers.length > 0) {
+      nearMarkers.forEach(m => { m.revealedByTail = true; });
+      setStorageBanner('granted', `Split at ${fmtTime(pos)} — detected marker: ${nearMarkers.map(m => m.name).join(', ')}`);
+    } else {
+      setStorageBanner('granted', `Split at ${fmtTime(pos)}. Drag [ or ] handles to reach/reveal markers.`);
+    }
+
     autoSave(false);
+    renderMarkers();
     renderSegments();
     updateReadouts();
     drawWave();
@@ -479,7 +687,9 @@
     };
     segments.splice(index, 2, merged);
     selectedSegId = merged.id;
+    updateSelectedBadge();
     autoSave(false);
+    renderMarkers();
     renderSegments();
     updateReadouts();
     drawWave();
@@ -499,7 +709,9 @@
     const removed = segments[index];
     segments.splice(index, 1);
     if (selectedSegId === removed.id) selectedSegId = segments[0]?.id || null;
+    updateSelectedBadge();
     autoSave(false);
+    renderMarkers();
     renderSegments();
     updateReadouts();
     drawWave();
@@ -517,7 +729,13 @@
     segments.forEach((seg, i) => {
       const card = document.createElement('div');
       card.className = 'seg-card' + (seg.id === selectedSegId ? ' selected' : '');
-      card.onclick = () => { selectedSegId = seg.id; renderSegments(); drawWave(); };
+      card.onclick = () => {
+        selectedSegId = seg.id;
+        updateSelectedBadge();
+        renderMarkers();
+        renderSegments();
+        drawWave();
+      };
 
       const top = document.createElement('div');
       top.className = 'seg-top';
@@ -528,6 +746,7 @@
       nameInput.onclick = (e) => e.stopPropagation();
       nameInput.onchange = (e) => {
         seg.name = e.target.value.trim() || `Clip ${i + 1}`;
+        updateSelectedBadge();
         autoSave(false);
         drawWave();
       };
@@ -537,6 +756,8 @@
       playClipBtn.textContent = activePlayingSegId === seg.id ? '■ Playing' : '▶ Clip';
       playClipBtn.onclick = (e) => {
         e.stopPropagation();
+        selectedSegId = seg.id;
+        updateSelectedBadge();
         if (activePlayingSegId === seg.id) stopPlayback(true);
         else playRange(seg.start, seg.end, seg);
       };
@@ -545,7 +766,17 @@
 
       const timeInfo = document.createElement('div');
       timeInfo.className = 'seg-time';
-      timeInfo.textContent = `${fmtTime(seg.start)} → ${fmtTime(seg.end)} (Dur: ${(seg.end - seg.start).toFixed(2)}s)`;
+      timeInfo.textContent = `[ ${fmtTime(seg.start)}  →  ${fmtTime(seg.end)} ]  Dur: ${(seg.end - seg.start).toFixed(2)}s`;
+
+      card.append(top, timeInfo);
+
+      const reachedMarkers = getMarkersInClip(seg);
+      if (reachedMarkers.length > 0) {
+        const note = document.createElement('div');
+        note.className = 'seg-reached-note';
+        note.textContent = `◆ Marker in range: ${reachedMarkers.map(m => `${m.name} @ ${fmtTime(m.time)}`).join(', ')}`;
+        card.appendChild(note);
+      }
 
       const controls = document.createElement('div');
       controls.className = 'seg-controls';
@@ -589,18 +820,32 @@
 
       const trimStartBtn = document.createElement('button');
       trimStartBtn.className = 'btn btn-sm';
-      trimStartBtn.textContent = '[ Trim Start';
+      trimStartBtn.textContent = '[ Set Start';
       trimStartBtn.onclick = () => {
         const p = getLivePos();
-        if (p < seg.end - 0.1) { seg.start = p; autoSave(false); renderSegments(); drawWave(); }
+        if (p < seg.end - 0.05) {
+          seg.start = p;
+          detectTailReachedMarkers(seg);
+          autoSave(false);
+          renderMarkers();
+          renderSegments();
+          drawWave();
+        }
       };
 
       const trimEndBtn = document.createElement('button');
       trimEndBtn.className = 'btn btn-sm';
-      trimEndBtn.textContent = 'Trim End ]';
+      trimEndBtn.textContent = 'Set End ]';
       trimEndBtn.onclick = () => {
         const p = getLivePos();
-        if (p > seg.start + 0.1) { seg.end = p; autoSave(false); renderSegments(); drawWave(); }
+        if (p > seg.start + 0.05) {
+          seg.end = p;
+          detectTailReachedMarkers(seg);
+          autoSave(false);
+          renderMarkers();
+          renderSegments();
+          drawWave();
+        }
       };
 
       const upBtn = document.createElement('button');
@@ -625,7 +870,7 @@
       delBtn.onclick = () => deleteSegment(i);
 
       actions.append(trimStartBtn, trimEndBtn, upBtn, downBtn, mergeBtn, delBtn);
-      card.append(top, timeInfo, controls, actions);
+      card.append(controls, actions);
       segList.appendChild(card);
     });
   }
@@ -694,7 +939,12 @@
   }
 
   exportProjectBtn.onclick = () => {
-    const payload = JSON.stringify({ app: 'MP3 Splitter & Editor by paulm', fileName: currentFileName, segments }, null, 2);
+    const payload = JSON.stringify({
+      app: 'MP3 Splitter & Editor by paulm',
+      fileName: currentFileName,
+      segments,
+      markers
+    }, null, 2);
     downloadBlob(new Blob([payload], { type: 'application/json' }), `${currentFileName}_project.json`);
   };
 
@@ -705,9 +955,12 @@
     const data = JSON.parse(text);
     if (Array.isArray(data.segments)) {
       segments = data.segments;
+      if (Array.isArray(data.markers)) markers = data.markers;
       if (data.fileName) { currentFileName = data.fileName; fileNameEl.textContent = currentFileName; }
       selectedSegId = segments[0]?.id || null;
+      updateSelectedBadge();
       autoSave(false);
+      renderMarkers();
       renderSegments();
       updateReadouts();
       drawWave();
@@ -718,7 +971,17 @@
     segments.forEach((seg, idx) => setTimeout(() => exportSegmentWav(seg), idx * 250));
   };
 
-  // --- Scrolling Waveform under Fixed Center Line ---
+  function getWaveMetrics(cssWidth) {
+    const totalDur = sourceBuffer ? sourceBuffer.duration : 1;
+    const pos = getLivePos();
+    const visibleDur = Math.max(0.4, totalDur / zoom);
+    const secPerPx = visibleDur / Math.max(1, cssWidth);
+    const centerCssX = cssWidth * 0.5;
+    const viewStart = pos - centerCssX * secPerPx;
+    const viewEnd = pos + (cssWidth - centerCssX) * secPerPx;
+    return { totalDur, pos, visibleDur, secPerPx, centerCssX, viewStart, viewEnd };
+  }
+
   function drawWave() {
     const dpr = window.devicePixelRatio || 1;
     const rect = waveCanvas.getBoundingClientRect();
@@ -732,38 +995,35 @@
     const centerX = w * 0.5;
     wctx.clearRect(0, 0, w, h);
 
-    // Subtle center guide
     wctx.strokeStyle = 'rgba(255,255,255,0.08)';
     wctx.lineWidth = 1 * dpr;
-    wctx.beginPath();
-    wctx.moveTo(0, h * 0.5);
-    wctx.lineTo(w, h * 0.5);
-    wctx.stroke();
+    wctx.beginPath(); wctx.moveTo(0, h * 0.5); wctx.lineTo(w, h * 0.5); wctx.stroke();
 
     if (!sourceBuffer) {
-      // Fixed center cursor even before load
       wctx.strokeStyle = '#ff5252';
       wctx.lineWidth = 2 * dpr;
       wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
       return;
     }
 
-    const totalDur = sourceBuffer.duration;
-    const pos = getLivePos();
-    // Seconds visible across full canvas width
-    const visibleDur = Math.max(0.4, totalDur / zoom);
-    const secPerPx = visibleDur / w;
-
-    // pos is locked to centerX so the waveform scrolls smoothly as pos advances or when dragged
-    const viewStart = pos - centerX * secPerPx;
-    const viewEnd = pos + (w - centerX) * secPerPx;
-
+    const { totalDur, viewStart, viewEnd, secPerPx } = getWaveMetrics(rect.width);
     const chan = sourceBuffer.getChannelData(0);
     const sr = sourceBuffer.sampleRate;
 
+    segments.forEach((seg) => {
+      if (seg.id === selectedSegId) {
+        const x1 = Math.max(0, ((seg.start - viewStart) / secPerPx) * dpr);
+        const x2 = Math.min(w, ((seg.end - viewStart) / secPerPx) * dpr);
+        if (x2 > x1) {
+          wctx.fillStyle = 'rgba(0, 230, 118, 0.10)';
+          wctx.fillRect(x1, 0, x2 - x1, h);
+        }
+      }
+    });
+
     wctx.fillStyle = '#38bdf8';
     for (let px = 0; px < w; px++) {
-      const tStart = viewStart + px * secPerPx;
+      const tStart = viewStart + (px / dpr) * secPerPx;
       if (tStart < 0 || tStart >= totalDur) continue;
       const tEnd = Math.min(totalDur, tStart + secPerPx);
       const sIdx = Math.max(0, Math.floor(tStart * sr));
@@ -782,13 +1042,56 @@
       wctx.fillRect(px, top, Math.max(1, dpr * 0.8), Math.max(1.5 * dpr, bot - top));
     }
 
-    // Draw scrolling clip boundaries
-    segments.forEach((seg) => {
-      if (seg.start >= viewStart && seg.start <= viewEnd) {
-        const sx = (seg.start - viewStart) / secPerPx;
-        wctx.strokeStyle = seg.id === selectedSegId ? '#00e676' : '#ffab00';
+    // Draw Markers: appear when revealedByTail is true or inside any clip range
+    const anyClipCovering = (t) => segments.some(s => t >= s.start - 0.04 && t <= s.end + 0.04);
+
+    markers.forEach((m) => {
+      const visibleMark = m.revealedByTail || anyClipCovering(m.time);
+      if (!visibleMark) return;
+      if (m.time >= viewStart && m.time <= viewEnd) {
+        const mx = ((m.time - viewStart) / secPerPx) * dpr;
+        wctx.save();
+        wctx.setLineDash([4 * dpr, 3 * dpr]);
+        wctx.strokeStyle = '#e879f9';
         wctx.lineWidth = 2 * dpr;
+        wctx.beginPath(); wctx.moveTo(mx, 0); wctx.lineTo(mx, h); wctx.stroke();
+        wctx.restore();
+
+        wctx.fillStyle = '#e879f9';
+        wctx.font = `bold ${10 * dpr}px sans-serif`;
+        wctx.fillText(`◆ ${m.name}`, mx + 4 * dpr, 28 * dpr);
+      }
+    });
+
+    // Draw Selectable Clip Boundaries + [ and ] Drag Handles
+    segments.forEach((seg) => {
+      const isSel = seg.id === selectedSegId;
+      const color = isSel ? '#00e676' : '#ffab00';
+
+      if (seg.start >= viewStart && seg.start <= viewEnd) {
+        const sx = ((seg.start - viewStart) / secPerPx) * dpr;
+        wctx.strokeStyle = color;
+        wctx.lineWidth = (isSel ? 2.5 : 1.8) * dpr;
         wctx.beginPath(); wctx.moveTo(sx, 0); wctx.lineTo(sx, h); wctx.stroke();
+
+        wctx.fillStyle = color;
+        wctx.fillRect(sx, 0, 14 * dpr, 18 * dpr);
+        wctx.fillStyle = '#000';
+        wctx.font = `bold ${11 * dpr}px sans-serif`;
+        wctx.fillText('[', sx + 4 * dpr, 13 * dpr);
+      }
+
+      if (seg.end >= viewStart && seg.end <= viewEnd) {
+        const ex = ((seg.end - viewStart) / secPerPx) * dpr;
+        wctx.strokeStyle = color;
+        wctx.lineWidth = (isSel ? 2.5 : 1.8) * dpr;
+        wctx.beginPath(); wctx.moveTo(ex, 0); wctx.lineTo(ex, h); wctx.stroke();
+
+        wctx.fillStyle = color;
+        wctx.fillRect(ex - 14 * dpr, h - 18 * dpr, 14 * dpr, 18 * dpr);
+        wctx.fillStyle = '#000';
+        wctx.font = `bold ${11 * dpr}px sans-serif`;
+        wctx.fillText(']', ex - 10 * dpr, h - 5 * dpr);
       }
     });
 
@@ -798,41 +1101,112 @@
     wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
   }
 
-  // --- Drag Waveform Directly under Fixed Center Line ---
-  function startWaveDrag(clientX) {
+  function hitTestClipEdge(cssX, cssY, rect) {
+    if (!sourceBuffer) return null;
+    const { secPerPx, viewStart } = getWaveMetrics(rect.width);
+    const hitRadiusPx = 18;
+
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const seg = segments[i];
+      const startX = (seg.start - viewStart) / secPerPx;
+      const endX = (seg.end - viewStart) / secPerPx;
+
+      if (Math.abs(cssX - endX) <= hitRadiusPx && cssY >= rect.height * 0.35) {
+        return { mode: 'seg-end', seg };
+      }
+      if (Math.abs(cssX - startX) <= hitRadiusPx && cssY <= rect.height * 0.65) {
+        return { mode: 'seg-start', seg };
+      }
+    }
+    return null;
+  }
+
+  function hitTestSelectClip(cssX, rect) {
+    if (!sourceBuffer) return null;
+    const { secPerPx, viewStart } = getWaveMetrics(rect.width);
+    const t = viewStart + cssX * secPerPx;
+    return segments.find(s => t >= s.start && t <= s.end) || null;
+  }
+
+  function startWaveInteraction(clientX, clientY) {
     if (!sourceBuffer) return;
+    const rect = waveCanvas.getBoundingClientRect();
+    const cssX = clientX - rect.left;
+    const cssY = clientY - rect.top;
+
+    const edgeHit = hitTestClipEdge(cssX, cssY, rect);
+    if (edgeHit) {
+      wasPlayingBeforeDrag = isPlaying;
+      if (isPlaying) stopPlayback(true);
+      dragMode = edgeHit.mode;
+      dragSegId = edgeHit.seg.id;
+      selectedSegId = edgeHit.seg.id;
+      dragStartX = clientX;
+      dragStartTimeVal = edgeHit.mode === 'seg-end' ? edgeHit.seg.end : edgeHit.seg.start;
+      waveBox.classList.add('dragging');
+      updateSelectedBadge();
+      renderMarkers();
+      renderSegments();
+      drawWave();
+      return;
+    }
+
+    const tappedClip = hitTestSelectClip(cssX, rect);
+    if (tappedClip) {
+      selectedSegId = tappedClip.id;
+      updateSelectedBadge();
+      renderMarkers();
+      renderSegments();
+    }
+
     wasPlayingBeforeDrag = isPlaying;
     if (isPlaying) stopPlayback(true);
-    isDraggingWave = true;
+    dragMode = 'wave';
     dragStartX = clientX;
     dragStartCursorPos = cursorPos;
     waveBox.classList.add('dragging');
   }
 
-  function moveWaveDrag(clientX) {
-    if (!isDraggingWave || !sourceBuffer) return;
+  function moveWaveInteraction(clientX) {
+    if (!dragMode || !sourceBuffer) return;
     const rect = waveCanvas.getBoundingClientRect();
     if (rect.width <= 0) return;
     const dx = clientX - dragStartX;
-    const totalDur = sourceBuffer.duration;
-    const visibleDur = Math.max(0.4, totalDur / zoom);
-    const secPerPx = visibleDur / rect.width;
+    const { totalDur, secPerPx } = getWaveMetrics(rect.width);
 
-    // Dragging wave right moves earlier time under center line; dragging left moves later time
-    cursorPos = Math.max(0, Math.min(totalDur, dragStartCursorPos - dx * secPerPx));
-    updateReadouts();
-    drawWave();
+    if (dragMode === 'wave') {
+      cursorPos = Math.max(0, Math.min(totalDur, dragStartCursorPos - dx * secPerPx));
+      updateReadouts();
+      drawWave();
+    } else if (dragMode === 'seg-end' || dragMode === 'seg-start') {
+      const seg = segments.find(s => s.id === dragSegId);
+      if (!seg) return;
+      const newTime = Math.max(0, Math.min(totalDur, dragStartTimeVal + dx * secPerPx));
+      if (dragMode === 'seg-end') {
+        seg.end = Math.max(seg.start + 0.05, newTime);
+      } else {
+        seg.start = Math.min(seg.end - 0.05, newTime);
+      }
+      detectTailReachedMarkers(seg);
+      renderMarkers();
+      renderSegments();
+      drawWave();
+    }
   }
 
-  function endWaveDrag() {
-    if (!isDraggingWave || !sourceBuffer) return;
-    isDraggingWave = false;
+  function endWaveInteraction() {
+    if (!dragMode || !sourceBuffer) return;
+    const prevMode = dragMode;
+    dragMode = null;
+    dragSegId = null;
     waveBox.classList.remove('dragging');
     updateReadouts();
+    renderMarkers();
+    renderSegments();
     drawWave();
     autoSave(false);
 
-    if (wasPlayingBeforeDrag) {
+    if (prevMode === 'wave' && wasPlayingBeforeDrag) {
       playRange(cursorPos, sourceBuffer.duration);
     }
     wasPlayingBeforeDrag = false;
@@ -841,32 +1215,32 @@
   waveCanvas.addEventListener('touchstart', (e) => {
     if (e.touches.length > 0) {
       e.preventDefault();
-      startWaveDrag(e.touches[0].clientX);
+      startWaveInteraction(e.touches[0].clientX, e.touches[0].clientY);
     }
   }, { passive: false });
 
   waveCanvas.addEventListener('touchmove', (e) => {
-    if (isDraggingWave && e.touches.length > 0) {
+    if (dragMode && e.touches.length > 0) {
       e.preventDefault();
-      moveWaveDrag(e.touches[0].clientX);
+      moveWaveInteraction(e.touches[0].clientX);
     }
   }, { passive: false });
 
   waveCanvas.addEventListener('touchend', () => {
-    if (isDraggingWave) endWaveDrag();
+    if (dragMode) endWaveInteraction();
   });
 
   waveCanvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
-    startWaveDrag(e.clientX);
+    startWaveInteraction(e.clientX, e.clientY);
   });
 
   window.addEventListener('mousemove', (e) => {
-    if (isDraggingWave) moveWaveDrag(e.clientX);
+    if (dragMode) moveWaveInteraction(e.clientX);
   });
 
   window.addEventListener('mouseup', () => {
-    if (isDraggingWave) endWaveDrag();
+    if (dragMode) endWaveInteraction();
   });
 
   mp3Input.addEventListener('change', async (e) => {
@@ -876,6 +1250,7 @@
     await loadAudioFileObject(file);
   });
 
+  addMarkerBtn.onclick = addMarkerAtCursor;
   playBtn.onclick = () => { if (sourceBuffer) playRange(cursorPos, sourceBuffer.duration); };
   pauseBtn.onclick = () => stopPlayback(true);
   splitBtn.onclick = splitAtCursor;
@@ -901,7 +1276,7 @@
     const pos = getLivePos();
     const dur = sourceBuffer ? sourceBuffer.duration : 0;
     timeReadout.textContent = `${fmtTime(pos)} / ${fmtTime(dur)}`;
-    segCountReadout.textContent = `${segments.length} ${segments.length === 1 ? 'Clip' : 'Clips'}`;
+    segCountReadout.textContent = `${segments.length} ${segments.length === 1 ? 'Clip' : 'Clips'} • ${markers.length} ${markers.length === 1 ? 'Mark' : 'Marks'}`;
   }
 
   function tick() {
