@@ -37,6 +37,17 @@
     background: var(--card); border: 1px solid var(--border);
     border-radius: 12px; padding: 10px; margin-bottom: 10px;
   }
+  .storage-notif {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; font-size: 0.78rem;
+  }
+  .storage-notif.granted {
+    background: rgba(0, 230, 118, 0.1); border-color: rgba(0, 230, 118, 0.45);
+  }
+  .storage-notif.error {
+    background: rgba(255, 82, 82, 0.12); border-color: rgba(255, 82, 82, 0.5);
+  }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .btn {
     background: #21262d; color: var(--text); border: 1px solid var(--border);
@@ -68,7 +79,6 @@
     display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px;
   }
 
-  /* Segments / Splits List */
   .seg-list {
     display: flex; flex-direction: column; gap: 8px;
     max-height: 42vh; overflow-y: auto;
@@ -117,14 +127,20 @@
   <span class="status-pill" id="saveStatus">Auto-Saved</span>
 </header>
 
+<!-- Local Audio Storage Access Notification -->
+<div class="storage-notif" id="storageNotif">
+  <span id="storageMsg">Allow access to local audio storage to browse MP3 files from your device.</span>
+  <button class="btn btn-blue btn-sm" id="allowStorageBtn" type="button">Allow & Browse</button>
+</div>
+
 <!-- Load & Project Save/Export -->
 <div class="panel">
   <div class="row">
-    <label class="btn btn-primary btn-sm" for="mp3Input">📂 Load MP3</label>
-    <input type="file" id="mp3Input" accept="audio/mpeg,audio/mp3,audio/*" hidden>
+    <button class="btn btn-primary btn-sm" id="browseMp3Btn" type="button">📂 Browse MP3</button>
+    <input type="file" id="mp3Input" accept="audio/*,.mp3" hidden>
     <div id="fileName">No audio loaded</div>
-    <button class="btn btn-sm" id="exportProjectBtn" title="Save editable project JSON">💾 Project</button>
-    <label class="btn btn-sm" for="importProjectInput" title="Load saved project JSON">📥 Load Proj</label>
+    <button class="btn btn-sm" id="exportProjectBtn" type="button">💾 Project</button>
+    <label class="btn btn-sm" for="importProjectInput">📥 Load Proj</label>
     <input type="file" id="importProjectInput" accept=".json,application/json" hidden>
   </div>
 </div>
@@ -139,10 +155,10 @@
     <span id="segCountReadout">0 Clips</span>
   </div>
   <div class="transport-grid">
-    <button class="btn btn-primary" id="playBtn">▶ Play</button>
-    <button class="btn" id="pauseBtn">❚❚ Pause</button>
-    <button class="btn btn-warn" id="splitBtn">✂ Split Here</button>
-    <button class="btn btn-sm" id="zoomBtn">Zoom: 1x</button>
+    <button class="btn btn-primary" id="playBtn" type="button">▶ Play</button>
+    <button class="btn" id="pauseBtn" type="button">❚❚ Pause</button>
+    <button class="btn btn-warn" id="splitBtn" type="button">✂ Split Here</button>
+    <button class="btn btn-sm" id="zoomBtn" type="button">Zoom: 1x</button>
   </div>
 </div>
 
@@ -150,9 +166,664 @@
 <div class="panel" style="flex:1;">
   <div class="row" style="justify-content:space-between; margin-bottom:8px;">
     <strong style="font-size:0.85rem;">EDITED CLIPS & SECTIONS</strong>
-    <button class="btn btn-blue btn-sm" id="exportAllBtn">⬇ Export All WAV</button>
+    <button class="btn btn-blue btn-sm" id="exportAllBtn" type="button">⬇ Export All WAV</button>
   </div>
   <div class="seg-list" id="segList"></div>
 </div>
 
 <footer>created by paulm</footer>
+<script>
+(() => {
+  let audioCtx = null;
+  let sourceBuffer = null;
+  let rawArrayBuffer = null;
+  let currentFileName = 'Untitled Track';
+  let activeSource = null;
+  let isPlaying = false;
+  let playStartCtx = 0;
+  let playStartPos = 0;
+  let cursorPos = 0;
+  let activePlayingSegId = null;
+  let selectedSegId = null;
+  let zoom = 1;
+  let segments = [];
+
+  const storageNotif = document.getElementById('storageNotif');
+  const storageMsg = document.getElementById('storageMsg');
+  const allowStorageBtn = document.getElementById('allowStorageBtn');
+  const browseMp3Btn = document.getElementById('browseMp3Btn');
+  const mp3Input = document.getElementById('mp3Input');
+  const fileNameEl = document.getElementById('fileName');
+  const saveStatus = document.getElementById('saveStatus');
+  const exportProjectBtn = document.getElementById('exportProjectBtn');
+  const importProjectInput = document.getElementById('importProjectInput');
+  const waveCanvas = document.getElementById('waveCanvas');
+  const wctx = waveCanvas.getContext('2d');
+  const timeReadout = document.getElementById('timeReadout');
+  const segCountReadout = document.getElementById('segCountReadout');
+  const playBtn = document.getElementById('playBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const splitBtn = document.getElementById('splitBtn');
+  const zoomBtn = document.getElementById('zoomBtn');
+  const exportAllBtn = document.getElementById('exportAllBtn');
+  const segList = document.getElementById('segList');
+
+  function setStorageBanner(type, text) {
+    storageNotif.className = 'storage-notif' + (type ? ' ' + type : '');
+    storageMsg.textContent = text;
+  }
+
+  async function requestLocalAudioStorageAndBrowse() {
+    setStorageBanner('', 'Requesting local storage audio access... Pick your MP3 file.');
+    try {
+      if (window.showOpenFilePicker) {
+        const [handle] = await window.showOpenFilePicker({
+          multiple: false,
+          types: [{
+            description: 'Audio / MP3 Files',
+            accept: { 'audio/*': ['.mp3', '.wav', '.m4a', '.ogg'] }
+          }]
+        });
+        const file = await handle.getFile();
+        setStorageBanner('granted', 'Local audio storage access granted.');
+        await loadAudioFileObject(file);
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        setStorageBanner('', 'File selection cancelled. Tap Allow & Browse to try again.');
+        return;
+      }
+    }
+
+    mp3Input.value = '';
+    mp3Input.click();
+  }
+
+  allowStorageBtn.addEventListener('click', requestLocalAudioStorageAndBrowse);
+  browseMp3Btn.addEventListener('click', requestLocalAudioStorageAndBrowse);
+
+  const DB_NAME = 'Mp3SplitterEditorDB';
+  const STORE = 'editor_store';
+
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function autoSave(includeAudio = false) {
+    try {
+      saveStatus.textContent = 'Saving...';
+      const db = await openDB();
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      store.put(segments, 'segments');
+      store.put(currentFileName, 'fileName');
+      store.put(cursorPos, 'cursorPos');
+      if (includeAudio && rawArrayBuffer) {
+        store.put(rawArrayBuffer, 'rawAudio');
+      }
+      tx.oncomplete = () => { saveStatus.textContent = 'Auto-Saved'; };
+    } catch (err) {
+      saveStatus.textContent = 'Memory Only';
+    }
+  }
+
+  async function restoreSavedSession() {
+    try {
+      const db = await openDB();
+      const tx = db.transaction(STORE, 'readonly');
+      const store = tx.objectStore(STORE);
+      const getItem = (k) => new Promise(res => {
+        const r = store.get(k);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => res(null);
+      });
+
+      const savedAudio = await getItem('rawAudio');
+      const savedName = await getItem('fileName');
+      const savedSegs = await getItem('segments');
+      const savedCursor = await getItem('cursorPos');
+
+      if (savedName) currentFileName = savedName;
+      fileNameEl.textContent = currentFileName;
+
+      if (savedAudio) {
+        rawArrayBuffer = savedAudio;
+        await decodeAudio(savedAudio.slice(0), false);
+        if (Array.isArray(savedSegs) && savedSegs.length > 0) {
+          segments = savedSegs;
+          selectedSegId = segments[0].id;
+        }
+        if (typeof savedCursor === 'number') cursorPos = savedCursor;
+        setStorageBanner('granted', 'Local audio storage ready. Saved track restored.');
+      }
+    } catch (e) {
+      saveStatus.textContent = 'Ready';
+    }
+    renderSegments();
+    updateReadouts();
+    drawWave();
+  }
+
+  function getCtx() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+
+  async function loadAudioFileObject(file) {
+    if (!file) return;
+    stopPlayback(false);
+    currentFileName = file.name || 'Selected Audio.mp3';
+    fileNameEl.textContent = 'Reading ' + currentFileName + '...';
+    try {
+      const arrBuf = await file.arrayBuffer();
+      if (!arrBuf || arrBuf.byteLength === 0) {
+        throw new Error('Empty audio file or storage read blocked.');
+      }
+      rawArrayBuffer = arrBuf;
+      await decodeAudio(arrBuf.slice(0), true);
+      setStorageBanner('granted', 'Loaded from local storage: ' + currentFileName);
+      await autoSave(true);
+    } catch (err) {
+      setStorageBanner('error', 'Failed to load MP3: ' + (err.message || 'Unsupported/corrupted file or storage permission denied.'));
+      fileNameEl.textContent = 'Load failed';
+    }
+  }
+
+  async function decodeAudio(arrBuf, createDefaultClip = true) {
+    const ctx = getCtx();
+    fileNameEl.textContent = 'Decoding MP3...';
+    sourceBuffer = await new Promise((resolve, reject) => {
+      ctx.decodeAudioData(arrBuf, resolve, (e) => reject(e || new Error('Audio decode error')));
+    });
+    fileNameEl.textContent = currentFileName;
+    cursorPos = 0;
+
+    if (createDefaultClip) {
+      segments = [{
+        id: uid(),
+        name: 'Full Track',
+        start: 0,
+        end: sourceBuffer.duration,
+        gain: 1.0,
+        fadeIn: 0,
+        fadeOut: 0
+      }];
+      selectedSegId = segments[0].id;
+    }
+    renderSegments();
+    updateReadouts();
+    drawWave();
+  }
+
+  function stopPlayback(updateCursor = true) {
+    if (activeSource) {
+      try { activeSource.stop(); } catch (e) {}
+      activeSource = null;
+    }
+    if (updateCursor && isPlaying && audioCtx) {
+      cursorPos = Math.min(sourceBuffer ? sourceBuffer.duration : 0, playStartPos + (audioCtx.currentTime - playStartCtx));
+    }
+    isPlaying = false;
+    activePlayingSegId = null;
+    renderSegments();
+  }
+
+  function playRange(startSec, endSec, seg = null) {
+    if (!sourceBuffer) return;
+    stopPlayback(false);
+
+    const ctx = getCtx();
+    const safeStart = Math.max(0, Math.min(sourceBuffer.duration - 0.01, startSec));
+    const safeEnd = Math.max(safeStart + 0.01, Math.min(sourceBuffer.duration, endSec || sourceBuffer.duration));
+    const duration = safeEnd - safeStart;
+
+    const src = ctx.createBufferSource();
+    src.buffer = sourceBuffer;
+
+    const gainNode = ctx.createGain();
+    const now = ctx.currentTime;
+    const baseGain = seg ? seg.gain : 1.0;
+    const fadeIn = seg ? Math.min(seg.fadeIn, duration * 0.45) : 0;
+    const fadeOut = seg ? Math.min(seg.fadeOut, duration * 0.45) : 0;
+
+    if (fadeIn > 0) {
+      gainNode.gain.setValueAtTime(0.0001, now);
+      gainNode.gain.linearRampToValueAtTime(baseGain, now + fadeIn);
+    } else {
+      gainNode.gain.setValueAtTime(baseGain, now);
+    }
+
+    if (fadeOut > 0 && duration > fadeOut) {
+      const fadeStartTime = now + duration - fadeOut;
+      gainNode.gain.setValueAtTime(baseGain, fadeStartTime);
+      gainNode.gain.linearRampToValueAtTime(0.0001, now + duration);
+    }
+
+    src.connect(gainNode);
+    gainNode.connect(ctx.destination);
+    src.start(now, safeStart, duration);
+
+    activeSource = src;
+    isPlaying = true;
+    playStartCtx = now;
+    playStartPos = safeStart;
+    activePlayingSegId = seg ? seg.id : null;
+
+    src.onended = () => {
+      if (activeSource === src) {
+        cursorPos = safeEnd;
+        isPlaying = false;
+        activePlayingSegId = null;
+        renderSegments();
+        updateReadouts();
+        drawWave();
+      }
+    };
+    renderSegments();
+  }
+
+  function getLivePos() {
+    if (!sourceBuffer) return 0;
+    if (!isPlaying || !audioCtx) return cursorPos;
+    return Math.min(sourceBuffer.duration, playStartPos + (audioCtx.currentTime - playStartCtx));
+  }
+
+  function splitAtCursor() {
+    if (!sourceBuffer) return;
+    const pos = getLivePos();
+    const idx = segments.findIndex(s => pos > s.start + 0.05 && pos < s.end - 0.05);
+    if (idx === -1) return;
+
+    const target = segments[idx];
+    const partA = { ...target, id: uid(), name: `${target.name} (A)`, end: pos };
+    const partB = { ...target, id: uid(), name: `${target.name} (B)`, start: pos };
+
+    segments.splice(idx, 1, partA, partB);
+    selectedSegId = partB.id;
+    autoSave(false);
+    renderSegments();
+    updateReadouts();
+    drawWave();
+  }
+
+  function mergeWithNext(index) {
+    if (index >= segments.length - 1) return;
+    const a = segments[index];
+    const b = segments[index + 1];
+    const merged = {
+      id: uid(),
+      name: `${a.name} + ${b.name}`,
+      start: Math.min(a.start, b.start),
+      end: Math.max(a.end, b.end),
+      gain: a.gain,
+      fadeIn: a.fadeIn,
+      fadeOut: b.fadeOut
+    };
+    segments.splice(index, 2, merged);
+    selectedSegId = merged.id;
+    autoSave(false);
+    renderSegments();
+    updateReadouts();
+    drawWave();
+  }
+
+  function moveSegment(index, dir) {
+    const newIdx = index + dir;
+    if (newIdx < 0 || newIdx >= segments.length) return;
+    [segments[index], segments[newIdx]] = [segments[newIdx], segments[index]];
+    autoSave(false);
+    renderSegments();
+    drawWave();
+  }
+
+  function deleteSegment(index) {
+    if (segments.length <= 1) return;
+    const removed = segments[index];
+    segments.splice(index, 1);
+    if (selectedSegId === removed.id) selectedSegId = segments[0]?.id || null;
+    autoSave(false);
+    renderSegments();
+    updateReadouts();
+    drawWave();
+  }
+
+  function renderSegments() {
+    segList.innerHTML = '';
+    if (!sourceBuffer || segments.length === 0) {
+      segList.innerHTML = `<div style="text-align:center;color:var(--muted);padding:18px;font-size:0.82rem;">
+        Tap Allow & Browse or Browse MP3 to pick a file from local storage.
+      </div>`;
+      return;
+    }
+
+    segments.forEach((seg, i) => {
+      const card = document.createElement('div');
+      card.className = 'seg-card' + (seg.id === selectedSegId ? ' selected' : '');
+      card.onclick = () => { selectedSegId = seg.id; renderSegments(); drawWave(); };
+
+      const top = document.createElement('div');
+      top.className = 'seg-top';
+
+      const nameInput = document.createElement('input');
+      nameInput.className = 'seg-title-input';
+      nameInput.value = seg.name;
+      nameInput.onclick = (e) => e.stopPropagation();
+      nameInput.onchange = (e) => {
+        seg.name = e.target.value.trim() || `Clip ${i + 1}`;
+        autoSave(false);
+        drawWave();
+      };
+
+      const playClipBtn = document.createElement('button');
+      playClipBtn.className = 'btn btn-sm ' + (activePlayingSegId === seg.id ? 'btn-warn' : 'btn-primary');
+      playClipBtn.textContent = activePlayingSegId === seg.id ? '■ Playing' : '▶ Clip';
+      playClipBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (activePlayingSegId === seg.id) stopPlayback(true);
+        else playRange(seg.start, seg.end, seg);
+      };
+
+      top.append(nameInput, playClipBtn);
+
+      const timeInfo = document.createElement('div');
+      timeInfo.className = 'seg-time';
+      timeInfo.textContent = `${fmtTime(seg.start)} → ${fmtTime(seg.end)} (Dur: ${(seg.end - seg.start).toFixed(2)}s)`;
+
+      const controls = document.createElement('div');
+      controls.className = 'seg-controls';
+      controls.onclick = (e) => e.stopPropagation();
+
+      const volWrap = document.createElement('label');
+      const volVal = document.createElement('span');
+      volVal.textContent = `Vol: ${Math.round(seg.gain * 100)}%`;
+      const volSlider = document.createElement('input');
+      volSlider.type = 'range'; volSlider.min = 0; volSlider.max = 2; volSlider.step = 0.05; volSlider.value = seg.gain;
+      volSlider.oninput = () => {
+        seg.gain = parseFloat(volSlider.value);
+        volVal.textContent = `Vol: ${Math.round(seg.gain * 100)}%`;
+        autoSave(false);
+      };
+      volWrap.append(volVal, volSlider);
+
+      const fadeWrap = document.createElement('label');
+      const fadeVal = document.createElement('span');
+      fadeVal.textContent = `Fade In/Out: ${seg.fadeIn.toFixed(1)}s / ${seg.fadeOut.toFixed(1)}s`;
+      const fadeSlider = document.createElement('input');
+      fadeSlider.type = 'range'; fadeSlider.min = 0; fadeSlider.max = 3; fadeSlider.step = 0.1; fadeSlider.value = seg.fadeIn;
+      fadeSlider.oninput = () => {
+        const v = parseFloat(fadeSlider.value);
+        seg.fadeIn = v; seg.fadeOut = v;
+        fadeVal.textContent = `Fade In/Out: ${seg.fadeIn.toFixed(1)}s / ${seg.fadeOut.toFixed(1)}s`;
+        autoSave(false);
+      };
+      fadeWrap.append(fadeVal, fadeSlider);
+
+      const exportOneBtn = document.createElement('button');
+      exportOneBtn.className = 'btn btn-sm btn-blue';
+      exportOneBtn.textContent = '⬇ WAV';
+      exportOneBtn.onclick = () => exportSegmentWav(seg);
+
+      controls.append(volWrap, fadeWrap, exportOneBtn);
+
+      const actions = document.createElement('div');
+      actions.className = 'seg-actions';
+      actions.onclick = (e) => e.stopPropagation();
+
+      const trimStartBtn = document.createElement('button');
+      trimStartBtn.className = 'btn btn-sm';
+      trimStartBtn.textContent = '[ Trim Start';
+      trimStartBtn.onclick = () => {
+        const p = getLivePos();
+        if (p < seg.end - 0.1) { seg.start = p; autoSave(false); renderSegments(); drawWave(); }
+      };
+
+      const trimEndBtn = document.createElement('button');
+      trimEndBtn.className = 'btn btn-sm';
+      trimEndBtn.textContent = 'Trim End ]';
+      trimEndBtn.onclick = () => {
+        const p = getLivePos();
+        if (p > seg.start + 0.1) { seg.end = p; autoSave(false); renderSegments(); drawWave(); }
+      };
+
+      const upBtn = document.createElement('button');
+      upBtn.className = 'btn btn-sm';
+      upBtn.textContent = '↑';
+      upBtn.onclick = () => moveSegment(i, -1);
+
+      const downBtn = document.createElement('button');
+      downBtn.className = 'btn btn-sm';
+      downBtn.textContent = '↓';
+      downBtn.onclick = () => moveSegment(i, 1);
+
+      const mergeBtn = document.createElement('button');
+      mergeBtn.className = 'btn btn-sm';
+      mergeBtn.textContent = 'Merge Next';
+      mergeBtn.disabled = i >= segments.length - 1;
+      mergeBtn.onclick = () => mergeWithNext(i);
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn btn-sm btn-danger';
+      delBtn.textContent = '✕';
+      delBtn.onclick = () => deleteSegment(i);
+
+      actions.append(trimStartBtn, trimEndBtn, upBtn, downBtn, mergeBtn, delBtn);
+      card.append(top, timeInfo, controls, actions);
+      segList.appendChild(card);
+    });
+  }
+
+  function exportSegmentWav(seg) {
+    if (!sourceBuffer) return;
+    const sr = sourceBuffer.sampleRate;
+    const startSample = Math.max(0, Math.floor(seg.start * sr));
+    const endSample = Math.min(sourceBuffer.length, Math.floor(seg.end * sr));
+    const length = Math.max(1, endSample - startSample);
+    const numChannels = sourceBuffer.numberOfChannels;
+
+    const interleaved = new Float32Array(length * numChannels);
+    const fadeInSamples = Math.floor(seg.fadeIn * sr);
+    const fadeOutSamples = Math.floor(seg.fadeOut * sr);
+
+    for (let ch = 0; ch < numChannels; ch++) {
+      const chanData = sourceBuffer.getChannelData(ch);
+      for (let i = 0; i < length; i++) {
+        let env = seg.gain;
+        if (fadeInSamples > 0 && i < fadeInSamples) env *= (i / fadeInSamples);
+        if (fadeOutSamples > 0 && i > length - fadeOutSamples) env *= Math.max(0, (length - i) / fadeOutSamples);
+        interleaved[i * numChannels + ch] = Math.max(-1, Math.min(1, chanData[startSample + i] * env));
+      }
+    }
+
+    const wavBlob = encodeWav(interleaved, numChannels, sr);
+    const safeName = seg.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+    downloadBlob(wavBlob, `${safeName}.wav`);
+  }
+
+  function encodeWav(samples, numChannels, sampleRate) {
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+    const writeStr = (offset, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * numChannels * 2, true);
+    view.setUint16(32, numChannels * 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
+    let offset = 44;
+    for (let i = 0; i < samples.length; i++, offset += 2) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  exportProjectBtn.onclick = () => {
+    const payload = JSON.stringify({ app: 'MP3 Splitter & Editor by paulm', fileName: currentFileName, segments }, null, 2);
+    downloadBlob(new Blob([payload], { type: 'application/json' }), `${currentFileName}_project.json`);
+  };
+
+  importProjectInput.onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const text = await file.text();
+    const data = JSON.parse(text);
+    if (Array.isArray(data.segments)) {
+      segments = data.segments;
+      if (data.fileName) { currentFileName = data.fileName; fileNameEl.textContent = currentFileName; }
+      selectedSegId = segments[0]?.id || null;
+      autoSave(false);
+      renderSegments();
+      updateReadouts();
+      drawWave();
+    }
+  };
+
+  exportAllBtn.onclick = () => {
+    segments.forEach((seg, idx) => setTimeout(() => exportSegmentWav(seg), idx * 250));
+  };
+
+  function drawWave() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = waveCanvas.getBoundingClientRect();
+    if (waveCanvas.width !== rect.width * dpr || waveCanvas.height !== rect.height * dpr) {
+      waveCanvas.width = rect.width * dpr;
+      waveCanvas.height = rect.height * dpr;
+    }
+    const w = waveCanvas.width;
+    const h = waveCanvas.height;
+    wctx.clearRect(0, 0, w, h);
+    if (!sourceBuffer) return;
+
+    const totalDur = sourceBuffer.duration;
+    const pos = getLivePos();
+    const winDur = totalDur / zoom;
+    const viewStart = zoom > 1 ? Math.max(0, Math.min(totalDur - winDur, pos - winDur * 0.35)) : 0;
+    const viewEnd = viewStart + winDur;
+
+    const chan = sourceBuffer.getChannelData(0);
+    const sr = sourceBuffer.sampleRate;
+    const sIdx = Math.floor(viewStart * sr);
+    const eIdx = Math.min(chan.length, Math.floor(viewEnd * sr));
+    const step = Math.max(1, Math.floor((eIdx - sIdx) / w));
+
+    wctx.fillStyle = '#38bdf8';
+    for (let x = 0; x < w; x++) {
+      const idx = sIdx + x * step;
+      if (idx >= chan.length) break;
+      let min = 1, max = -1;
+      for (let j = 0; j < step && idx + j < chan.length; j += Math.max(1, Math.floor(step / 6))) {
+        const v = chan[idx + j];
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+      const top = ((1 - max) * 0.5) * h;
+      const bot = ((1 - min) * 0.5) * h;
+      wctx.fillRect(x, top, Math.max(1, dpr * 0.8), Math.max(1.5 * dpr, bot - top));
+    }
+
+    segments.forEach((seg) => {
+      if (seg.start >= viewStart && seg.start <= viewEnd) {
+        const sx = ((seg.start - viewStart) / winDur) * w;
+        wctx.strokeStyle = seg.id === selectedSegId ? '#00e676' : '#ffab00';
+        wctx.lineWidth = 2 * dpr;
+        wctx.beginPath(); wctx.moveTo(sx, 0); wctx.lineTo(sx, h); wctx.stroke();
+      }
+    });
+
+    if (pos >= viewStart && pos <= viewEnd) {
+      const px = ((pos - viewStart) / winDur) * w;
+      wctx.strokeStyle = '#ff5252';
+      wctx.lineWidth = 2 * dpr;
+      wctx.beginPath(); wctx.moveTo(px, 0); wctx.lineTo(px, h); wctx.stroke();
+    }
+  }
+
+  waveCanvas.onclick = (e) => {
+    if (!sourceBuffer) return;
+    const rect = waveCanvas.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+    const totalDur = sourceBuffer.duration;
+    const winDur = totalDur / zoom;
+    const pos = getLivePos();
+    const viewStart = zoom > 1 ? Math.max(0, Math.min(totalDur - winDur, pos - winDur * 0.35)) : 0;
+    cursorPos = Math.max(0, Math.min(totalDur, viewStart + ratio * winDur));
+    if (isPlaying) playRange(cursorPos, sourceBuffer.duration);
+    else { updateReadouts(); drawWave(); autoSave(false); }
+  };
+
+  mp3Input.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    setStorageBanner('granted', 'Local audio storage access granted.');
+    await loadAudioFileObject(file);
+  });
+
+  playBtn.onclick = () => { if (sourceBuffer) playRange(cursorPos, sourceBuffer.duration); };
+  pauseBtn.onclick = () => stopPlayback(true);
+  splitBtn.onclick = splitAtCursor;
+
+  zoomBtn.onclick = () => {
+    const levels = [1, 4, 12, 25];
+    zoom = levels[(levels.indexOf(zoom) + 1) % levels.length];
+    zoomBtn.textContent = `Zoom: ${zoom}x`;
+    drawWave();
+  };
+
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    const ms = Math.floor((sec % 1) * 100);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
+  }
+
+  function updateReadouts() {
+    const pos = getLivePos();
+    const dur = sourceBuffer ? sourceBuffer.duration : 0;
+    timeReadout.textContent = `${fmtTime(pos)} / ${fmtTime(dur)}`;
+    segCountReadout.textContent = `${segments.length} ${segments.length === 1 ? 'Clip' : 'Clips'}`;
+  }
+
+  function tick() {
+    if (isPlaying) { updateReadouts(); drawWave(); }
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener('resize', drawWave);
+  restoreSavedSession();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
