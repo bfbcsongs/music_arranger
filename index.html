@@ -39,11 +39,12 @@
   }
   .notif {
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    background: rgba(72, 202, 228, 0.1); border: 1px solid rgba(72, 202, 228, 0.4);
-    border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; font-size: 0.78rem;
+    background: rgba(72, 202, 228, 0.08); border: 1px solid rgba(72, 202, 228, 0.25);
+    border-radius: 10px; padding: 7px 10px; margin-bottom: 10px; font-size: 0.76rem;
+    min-height: 36px;
   }
-  .notif.ok { background: rgba(0, 230, 118, 0.1); border-color: rgba(0, 230, 118, 0.45); }
-  .notif.err { background: rgba(255, 82, 82, 0.12); border-color: rgba(255, 82, 82, 0.5); }
+  .notif.ok { background: rgba(0, 230, 118, 0.1); border-color: rgba(0, 230, 118, 0.4); }
+  .notif.err { background: rgba(255, 82, 82, 0.12); border-color: rgba(255, 82, 82, 0.45); }
 
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .btn {
@@ -72,10 +73,6 @@
   }
   .wave-box.dragging { cursor: grabbing; border-color: #ffffff; }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-  .wave-hint {
-    font-size: 0.7rem; color: var(--muted); margin-top: 5px;
-    display: flex; justify-content: space-between; gap: 6px;
-  }
 
   .pop-toolbar {
     display: none;
@@ -84,7 +81,7 @@
     border-radius: 10px;
     background: linear-gradient(180deg, rgba(72, 202, 228, 0.14), rgba(19, 24, 32, 0.96));
     border: 1px solid rgba(72, 202, 228, 0.55);
-    animation: popIn 0.15s ease-out;
+    animation: popIn 0.14s ease-out;
   }
   .pop-toolbar.visible { display: block; }
   @keyframes popIn {
@@ -103,7 +100,7 @@
   }
   .pop-btn {
     background: #171e29; color: var(--text); border: 1px solid #2d3848;
-    border-radius: 7px; padding: 7px 6px; font-size: 0.72rem; font-weight: 700;
+    border-radius: 7px; padding: 8px 6px; font-size: 0.72rem; font-weight: 700;
     cursor: pointer; line-height: 1.2;
   }
   .pop-btn.active-fx {
@@ -114,12 +111,33 @@
   }
   .pop-btn:active { transform: scale(0.96); }
 
+  /* Fade Modal */
+  .modal-backdrop {
+    display: none; position: fixed; inset: 0; z-index: 50;
+    background: rgba(0, 0, 0, 0.72); align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    width: 100%; max-width: 340px; background: var(--card);
+    border: 1px solid var(--border); border-radius: 14px; padding: 14px;
+  }
+  .modal-head {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px; font-weight: 700; font-size: 0.9rem; color: var(--wave);
+  }
+  .fader-row { margin-bottom: 12px; font-size: 0.8rem; }
+  .fader-label { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text); }
+
   .meta-bar {
     display: flex; justify-content: space-between; align-items: center;
-    margin-top: 6px; font-family: monospace; font-size: 0.82rem; color: var(--wave);
+    margin-top: 7px; font-family: monospace; font-size: 0.82rem; color: var(--wave);
   }
-  .transport-grid {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px;
+  .transport-center {
+    display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 8px;
+  }
+  .play-toggle-btn {
+    width: 64px; height: 42px; border-radius: 10px; font-size: 1.15rem;
+    display: inline-flex; align-items: center; justify-content: center;
   }
   .marker-bar {
     display: flex; justify-content: space-between; align-items: center; gap: 6px;
@@ -155,7 +173,7 @@
   .seg-time { font-family: monospace; font-size: 0.75rem; color: var(--muted); margin: 4px 0 8px 6px; }
   .seg-reached-note { font-size: 0.72rem; color: var(--accent); font-weight: 700; margin: 0 0 8px 6px; }
   .seg-controls {
-    display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;
+    display: grid; grid-template-columns: 1fr auto; gap: 8px;
     align-items: center; background: rgba(255,255,255,0.02);
     padding: 6px 8px; border-radius: 8px; margin-bottom: 8px; font-size: 0.74rem;
   }
@@ -180,7 +198,7 @@
 </header>
 
 <div class="notif" id="notifBox">
-  <span id="notifMsg">Select an MP3 file from local storage to start.</span>
+  <span id="notifMsg"></span>
   <button class="btn btn-blue btn-sm" id="browseMp3Btn" type="button">📂 Browse MP3</button>
 </div>
 <input type="file" id="mp3Input" accept="audio/*,.mp3" hidden>
@@ -198,10 +216,6 @@
   <div class="wave-box" id="waveBox">
     <canvas id="waveCanvas"></canvas>
   </div>
-  <div class="wave-hint">
-    <span>Empty = Unselect/Scroll • Hold wave = Move whole • Pull bars = Tail</span>
-    <span id="zoomBadge" style="color:var(--wave);font-family:monospace;">1.0x</span>
-  </div>
 
   <div class="pop-toolbar" id="popToolbar">
     <div class="pop-toolbar-head">
@@ -210,13 +224,13 @@
     </div>
     <div class="pop-grid">
       <button class="pop-btn" id="popSplitBtn" type="button">✂ Split</button>
-      <button class="pop-btn" id="popFadeInBtn" type="button">🌅 Fade In</button>
-      <button class="pop-btn" id="popFadeOutBtn" type="button">🌇 Fade Out</button>
+      <button class="pop-btn" id="popFadeBtn" type="button">🌗 Fade</button>
       <button class="pop-btn" id="popDupBtn" type="button">⧉ Duplicate</button>
       <button class="pop-btn" id="popNoVoiceBtn" type="button">🎤 Remove Voice</button>
       <button class="pop-btn" id="popSepAudioBtn" type="button">🎛 Separate Audio</button>
       <button class="pop-btn" id="popDenNoiseBtn" type="button">🧹 Reduce Noise</button>
       <button class="pop-btn danger-fx" id="popDeleteBtn" type="button">🗑 Delete</button>
+      <button class="pop-btn" id="popZoomBadge" type="button" style="color:var(--wave);font-family:monospace;">1.0x</button>
     </div>
   </div>
 
@@ -224,10 +238,9 @@
     <span id="timeReadout">00:00.00 / 00:00.00</span>
     <span id="segCountReadout">0 Clips</span>
   </div>
-  <div class="transport-grid">
-    <button class="btn btn-primary" id="playBtn" type="button">▶ Play</button>
-    <button class="btn" id="pauseBtn" type="button">❚❚ Pause</button>
-    <button class="btn btn-warn" id="splitBtn" type="button">✂ Split Here</button>
+
+  <div class="transport-center">
+    <button class="btn btn-primary play-toggle-btn" id="playToggleBtn" type="button" title="Play / Pause">⏯️</button>
   </div>
 
   <div class="marker-bar">
@@ -235,6 +248,27 @@
     <div style="display:flex; gap:5px;">
       <button class="btn btn-marker btn-sm" id="markerBtn" type="button">◆ Marker</button>
       <button class="btn btn-danger btn-sm" id="removeMarkerBtn" type="button" style="display:none;">✕ Remove</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="fadeModal">
+  <div class="modal-card" onclick="event.stopPropagation()">
+    <div class="modal-head">
+      <span>🌗 FADE IN / FADE OUT</span>
+      <button class="btn btn-sm" id="closeFadeModalBtn" type="button">✕</button>
+    </div>
+    <div class="fader-row">
+      <div class="fader-label"><span>Fade In</span><span id="modalFadeInVal">0.0s</span></div>
+      <input type="range" id="modalFadeInSlider" min="0" max="4" step="0.1" value="0">
+    </div>
+    <div class="fader-row">
+      <div class="fader-label"><span>Fade Out</span><span id="modalFadeOutVal">0.0s</span></div>
+      <input type="range" id="modalFadeOutSlider" min="0" max="4" step="0.1" value="0">
+    </div>
+    <div class="row" style="justify-content:flex-end;">
+      <button class="btn btn-sm" id="resetFadeBtn" type="button">Reset</button>
+      <button class="btn btn-sm btn-primary" id="doneFadeBtn" type="button">Done</button>
     </div>
   </div>
 </div>
@@ -257,13 +291,13 @@
   const MAGNET_CATCH_SEC = 0.035;
   const MAGNET_BREAK_SEC = 0.065;
   const MAX_HISTORY = 40;
-  const FIXED_WAVE_STEP_SEC = 0.04; // Fixed audio-time grid so waveform shape never shifts on drag/zoom
+  const FIXED_WAVE_STEP_SEC = 0.04;
 
   const state = {
     audioCtx: null,
     sourceBuffer: null,
     rawArrayBuffer: null,
-    fixedPeaks: null, // Float32Array precomputed on fixed audio-time grid
+    fixedPeaks: null,
     fileName: 'Extracted audio',
     activeSources: [],
     isPlaying: false,
@@ -273,7 +307,7 @@
     singleClipMode: null,
     activePlayingSegId: null,
     selectedSegId: null,
-    selectedSubPart: null,
+    selectedSubPart: null, // null | { segId, part: 'base' | 'pulled', splitRaw }
     zoom: 1.0,
     segments: [],
     waveMarker: null,
@@ -293,25 +327,31 @@
   const waveBox = document.getElementById('waveBox');
   const waveCanvas = document.getElementById('waveCanvas');
   const wctx = waveCanvas.getContext('2d');
-  const zoomBadge = document.getElementById('zoomBadge');
 
   const popToolbar = document.getElementById('popToolbar');
   const popSelectedLabel = document.getElementById('popSelectedLabel');
   const popFxTags = document.getElementById('popFxTags');
   const popSplitBtn = document.getElementById('popSplitBtn');
-  const popFadeInBtn = document.getElementById('popFadeInBtn');
-  const popFadeOutBtn = document.getElementById('popFadeOutBtn');
+  const popFadeBtn = document.getElementById('popFadeBtn');
   const popDupBtn = document.getElementById('popDupBtn');
   const popNoVoiceBtn = document.getElementById('popNoVoiceBtn');
   const popSepAudioBtn = document.getElementById('popSepAudioBtn');
   const popDenNoiseBtn = document.getElementById('popDenNoiseBtn');
   const popDeleteBtn = document.getElementById('popDeleteBtn');
+  const popZoomBadge = document.getElementById('popZoomBadge');
+
+  const fadeModal = document.getElementById('fadeModal');
+  const closeFadeModalBtn = document.getElementById('closeFadeModalBtn');
+  const modalFadeInVal = document.getElementById('modalFadeInVal');
+  const modalFadeInSlider = document.getElementById('modalFadeInSlider');
+  const modalFadeOutVal = document.getElementById('modalFadeOutVal');
+  const modalFadeOutSlider = document.getElementById('modalFadeOutSlider');
+  const resetFadeBtn = document.getElementById('resetFadeBtn');
+  const doneFadeBtn = document.getElementById('doneFadeBtn');
 
   const timeReadout = document.getElementById('timeReadout');
   const segCountReadout = document.getElementById('segCountReadout');
-  const playBtn = document.getElementById('playBtn');
-  const pauseBtn = document.getElementById('pauseBtn');
-  const splitBtn = document.getElementById('splitBtn');
+  const playToggleBtn = document.getElementById('playToggleBtn');
   const markerStatusPill = document.getElementById('markerStatusPill');
   const markerBtn = document.getElementById('markerBtn');
   const removeMarkerBtn = document.getElementById('removeMarkerBtn');
@@ -322,7 +362,7 @@
 
   function notify(type, msg) {
     notifBox.className = 'notif' + (type ? ' ' + type : '');
-    notifMsg.textContent = msg;
+    notifMsg.textContent = msg || '';
   }
 
   function uid() {
@@ -377,7 +417,6 @@
     };
   }
 
-  // Precompute fixed audio-time peaks once per decoded MP3 so pulling/dragging/zooming never changes wave shape
   function buildFixedPeaks(audioBuf) {
     const chan = audioBuf.getChannelData(0);
     const sr = audioBuf.sampleRate;
@@ -396,7 +435,6 @@
       peaks[b] = Math.min(1, maxV);
     }
 
-    // Smooth slightly like CapCut waveform envelope
     const smooth = new Float32Array(totalBuckets);
     for (let b = 0; b < totalBuckets; b++) {
       const p0 = peaks[Math.max(0, b - 1)];
@@ -470,7 +508,7 @@
   };
 
   // =========================================================================
-  // MODULE 1: MP3 LOADER & DSP / CLIP-AWARE AUDIO ENGINE
+  // MODULE 1: MP3 LOADER & VOCAL/INSTRUMENT/NOISE ENGINE
   // =========================================================================
   const AudioMod = {
     getCtx() {
@@ -542,6 +580,7 @@
       MarkerMod.refreshUI();
     },
 
+    // Vocal removal keeps bass & instruments by blending low/side signal while attenuating centered mid-band
     buildProcessedClipBuffer(seg, srcStart, srcDur) {
       const srcBuf = state.sourceBuffer;
       const sr = srcBuf.sampleRate;
@@ -568,6 +607,11 @@
         noiseFloor = Math.max(0.004, Math.min(0.05, minAvg * 1.8));
       }
 
+      // Low-pass filter (~240Hz) to keep bass & kick instruments untouched during vocal removal
+      const lpCoef = Math.min(0.5, (2 * Math.PI * 240) / sr);
+      let lpL = 0, lpR = 0;
+
+      // High-pass filter (~90Hz) for noise reduction
       let hpPrev = 0, hpOut = 0;
       const hpAlpha = 0.96;
 
@@ -578,10 +622,25 @@
         if (seg.sepChannel === 'L') rVal = lVal;
         else if (seg.sepChannel === 'R') lVal = rVal;
 
-        if (seg.removeVoice && chs > 1) {
-          const side = (lVal - rVal) * 0.85;
-          lVal = side;
-          rVal = -side;
+        if (seg.removeVoice) {
+          lpL += lpCoef * (lVal - lpL);
+          lpR += lpCoef * (rVal - lpR);
+
+          if (chs > 1) {
+            // Mid = (L + R)/2 (where lead vocal usually sits), Side = (L - R)/2 (stereo instruments)
+            const mid = 0.5 * (lVal + rVal);
+            const side = 0.5 * (lVal - rVal);
+            const midHigh = mid - 0.5 * (lpL + lpR);
+            // Attenuate centered mid vocal while keeping instruments & low end
+            const instMid = midHigh * 0.16;
+            lVal = lpL + instMid + side * 1.15;
+            rVal = lpR + instMid - side * 1.15;
+          } else {
+            // Mono fallback: keep bass & bright instrument transients, notch centered vocal body
+            const midHigh = lVal - lpL;
+            lVal = lpL + midHigh * 0.25;
+            rVal = lVal;
+          }
         }
 
         if (seg.reduceNoise) {
@@ -636,6 +695,7 @@
       state.isPlaying = false;
       state.singleClipMode = null;
       state.activePlayingSegId = null;
+      playToggleBtn.textContent = '⏯️';
       TimelineMod.renderCards();
     },
 
@@ -696,6 +756,7 @@
       state.playStartCtx = now;
       state.playStartCursor = startCur;
       state.cursorPos = startCur;
+      playToggleBtn.textContent = '❚❚';
 
       state.segments.forEach((seg) => {
         this.scheduleSegment(seg, startCur, maxEnd, ctx, now);
@@ -717,6 +778,7 @@
       state.playStartCtx = now;
       state.playStartCursor = placeStart;
       state.cursorPos = placeStart;
+      playToggleBtn.textContent = '❚❚';
 
       this.scheduleSegment(seg, placeStart, placeEnd, ctx, now);
       TimelineMod.renderCards();
@@ -724,7 +786,7 @@
   };
 
   // =========================================================================
-  // POP-OUT TOOLBAR ACTIONS
+  // POP-OUT TOOLBAR & FADE MODAL
   // =========================================================================
   const PopToolsMod = {
     syncUI() {
@@ -734,7 +796,11 @@
         return;
       }
       popToolbar.classList.add('visible');
-      popSelectedLabel.textContent = `SELECTED: ${sel.name} (L${(sel.layer || 0) + 1})`;
+      const subLabel = (hasPulledSubSplit(sel) && state.selectedSubPart?.segId === sel.id)
+        ? ` [${state.selectedSubPart.part === 'pulled' ? 'PULLED TAIL' : 'MAIN + TAIL'}]`
+        : '';
+      popSelectedLabel.textContent = `SELECTED: ${sel.name} (L${(sel.layer || 0) + 1})${subLabel}`;
+      popZoomBadge.textContent = `${state.zoom.toFixed(1)}x`;
 
       const tags = [];
       if (sel.fadeIn > 0) tags.push(`In:${sel.fadeIn.toFixed(1)}s`);
@@ -744,32 +810,28 @@
       if (sel.reduceNoise) tags.push('DeNoise');
       popFxTags.textContent = tags.join(' • ');
 
-      popFadeInBtn.classList.toggle('active-fx', sel.fadeIn > 0);
-      popFadeOutBtn.classList.toggle('active-fx', sel.fadeOut > 0);
+      popFadeBtn.classList.toggle('active-fx', (sel.fadeIn || 0) > 0 || (sel.fadeOut || 0) > 0);
       popNoVoiceBtn.classList.toggle('active-fx', !!sel.removeVoice);
       popSepAudioBtn.classList.toggle('active-fx', !!sel.sepChannel);
       popDenNoiseBtn.classList.toggle('active-fx', !!sel.reduceNoise);
       popDeleteBtn.disabled = state.segments.length <= 1;
     },
 
-    toggleFadeIn() {
+    openFadeModal() {
       const sel = getSelectedSeg();
       if (!sel) return;
       HistoryMod.push();
-      sel.fadeIn = sel.fadeIn > 0 ? 0 : 0.6;
-      TimelineMod.refreshAll();
-      StorageMod.save(false);
-      notify('ok', sel.fadeIn > 0 ? `🌅 Fade In set to ${sel.fadeIn.toFixed(1)}s` : '🌅 Fade In removed');
+      modalFadeInSlider.value = sel.fadeIn || 0;
+      modalFadeOutSlider.value = sel.fadeOut || 0;
+      modalFadeInVal.textContent = `${(sel.fadeIn || 0).toFixed(1)}s`;
+      modalFadeOutVal.textContent = `${(sel.fadeOut || 0).toFixed(1)}s`;
+      fadeModal.classList.add('open');
     },
 
-    toggleFadeOut() {
-      const sel = getSelectedSeg();
-      if (!sel) return;
-      HistoryMod.push();
-      sel.fadeOut = sel.fadeOut > 0 ? 0 : 0.6;
+    closeFadeModal() {
+      fadeModal.classList.remove('open');
       TimelineMod.refreshAll();
       StorageMod.save(false);
-      notify('ok', sel.fadeOut > 0 ? `🌇 Fade Out set to ${sel.fadeOut.toFixed(1)}s` : '🌇 Fade Out removed');
     },
 
     duplicateSelected() {
@@ -795,7 +857,6 @@
       state.selectedSubPart = null;
       TimelineMod.refreshAll();
       StorageMod.save(false);
-      notify('ok', `⧉ Duplicated "${sel.name}" to L${nextLayer + 1}`);
     },
 
     toggleRemoveVoice() {
@@ -806,7 +867,6 @@
       if (state.isPlaying) AudioMod.stop(true);
       TimelineMod.refreshAll();
       StorageMod.save(false);
-      notify('ok', sel.removeVoice ? '🎤 Remove Voice ON' : '🎤 Remove Voice OFF');
     },
 
     separateAudio() {
@@ -831,9 +891,6 @@
           pullSide: null
         });
         state.segments.push(rClip);
-        notify('ok', `🎛 Separated Audio into L-Ch & R-Ch (L${nextLayer + 1})`);
-      } else {
-        notify('ok', nextCh ? `🎛 Channel filter: ${nextCh}-Ch` : '🎛 Separate Audio reset to Full Stereo');
       }
       if (state.isPlaying) AudioMod.stop(true);
       TimelineMod.refreshAll();
@@ -848,14 +905,12 @@
       if (state.isPlaying) AudioMod.stop(true);
       TimelineMod.refreshAll();
       StorageMod.save(false);
-      notify('ok', sel.reduceNoise ? '🧹 Reduce Noise ON' : '🧹 Reduce Noise OFF');
     },
 
     deleteSelected() {
       const idx = state.segments.findIndex(s => s.id === state.selectedSegId);
       if (idx === -1 || state.segments.length <= 1) return;
       TimelineMod.deleteSeg(idx);
-      notify('', '🗑 Selected wave deleted');
     }
   };
 
@@ -884,14 +939,12 @@
       if (!state.sourceBuffer) return;
       HistoryMod.push();
       const pos = AudioMod.getPos();
-      const existed = !!state.waveMarker;
       const covered = state.segments.some(s => this.isCoveredBySeg({ ...s, start: pos, end: pos }));
       state.waveMarker = { time: pos, revealed: covered || state.segments.length > 1 };
       this.refreshUI();
       TimelineMod.renderCards();
       TimelineMod.draw();
       StorageMod.save(false);
-      notify('ok', existed ? `◆ Marker replaced @ ${fmtTime(pos)}` : `◆ Marker set @ ${fmtTime(pos)}`);
     },
 
     remove() {
@@ -901,7 +954,6 @@
       TimelineMod.renderCards();
       TimelineMod.draw();
       StorageMod.save(false);
-      notify('', '◆ Marker removed');
     },
 
     syncWithSegments() {
@@ -930,7 +982,7 @@
   };
 
   // =========================================================================
-  // MODULE 3: CAPCUT-STYLE FIXED WAVEFORM & CONSISTENT PULL BARS
+  // MODULE 3: TIMELINE & WAVEFORM RENDERER
   // =========================================================================
   const TimelineMod = {
     getMetrics(cssW) {
@@ -1016,10 +1068,7 @@
     },
 
     splitAtCenter() {
-      if (!state.sourceBuffer) {
-        notify('err', 'Load an MP3 file first.');
-        return;
-      }
+      if (!state.sourceBuffer) return;
       const pos = AudioMod.getPos();
       let idx = state.segments.findIndex((s) => {
         const { placeStart, placeEnd } = getPlacedRange(s);
@@ -1034,10 +1083,7 @@
       if (idx === -1 && state.selectedSubPart) {
         idx = state.segments.findIndex(s => s.id === state.selectedSubPart.segId && hasPulledSubSplit(s));
       }
-      if (idx === -1) {
-        notify('err', `Scroll inside a clip (${fmtTime(pos)}) before splitting.`);
-        return;
-      }
+      if (idx === -1) return;
 
       HistoryMod.push();
       const target = state.segments[idx];
@@ -1112,12 +1158,11 @@
     },
 
     updateReadouts() {
-      zoomBadge.textContent = `${state.zoom.toFixed(1)}x`;
+      popZoomBadge.textContent = `${state.zoom.toFixed(1)}x`;
       timeReadout.textContent = `${fmtTime(AudioMod.getPos())} / ${fmtTime(state.sourceBuffer ? state.sourceBuffer.duration : 0)}`;
       segCountReadout.textContent = `${state.segments.length} ${state.segments.length === 1 ? 'Clip' : 'Clips'}`;
     },
 
-    // CapCut-style fixed continuous waveform envelope anchored to audio raw time
     drawCapCutWaveRange(seg, rawStart, rawEnd, laneTop, laneH, dpr, strokeColor, fillColor) {
       const off = seg.offset || 0;
       const { viewStart, secPerPx } = this.getMetrics(waveCanvas.clientWidth || 320);
@@ -1141,30 +1186,22 @@
       wctx.save();
       wctx.beginPath();
       wctx.moveTo(pts[0].x, midY - pts[0].amp);
-      for (let i = 1; i < pts.length; i++) {
-        wctx.lineTo(pts[i].x, midY - pts[i].amp);
-      }
-      for (let i = pts.length - 1; i >= 0; i--) {
-        wctx.lineTo(pts[i].x, midY + pts[i].amp);
-      }
+      for (let i = 1; i < pts.length; i++) wctx.lineTo(pts[i].x, midY - pts[i].amp);
+      for (let i = pts.length - 1; i >= 0; i--) wctx.lineTo(pts[i].x, midY + pts[i].amp);
       wctx.closePath();
       wctx.fillStyle = fillColor;
       wctx.fill();
 
       wctx.beginPath();
       wctx.moveTo(pts[0].x, midY - pts[0].amp);
-      for (let i = 1; i < pts.length; i++) {
-        wctx.lineTo(pts[i].x, midY - pts[i].amp);
-      }
+      for (let i = 1; i < pts.length; i++) wctx.lineTo(pts[i].x, midY - pts[i].amp);
       wctx.strokeStyle = strokeColor;
       wctx.lineWidth = 1.4 * dpr;
       wctx.stroke();
 
       wctx.beginPath();
       wctx.moveTo(pts[0].x, midY + pts[0].amp);
-      for (let i = 1; i < pts.length; i++) {
-        wctx.lineTo(pts[i].x, midY + pts[i].amp);
-      }
+      for (let i = 1; i < pts.length; i++) wctx.lineTo(pts[i].x, midY + pts[i].amp);
       wctx.stroke();
       wctx.restore();
     },
@@ -1301,22 +1338,32 @@
             const pullX2 = baseIsRight ? drawX2 : splitX;
 
             if (baseX2 > baseX1) {
-              wctx.fillStyle = subSel === 'base' ? '#134e63' : (isSel ? '#0f3f52' : '#0b2d3b');
+              wctx.fillStyle = subSel === 'base' ? '#155e75' : (isSel ? '#0f3f52' : '#0b2d3b');
               wctx.fillRect(baseX1, laneTop, baseX2 - baseX1, laneH);
               this.drawCapCutWaveRange(
                 seg, baseRawA, baseRawB, laneTop, laneH, dpr,
                 isSel ? '#67e8f9' : '#38bdf8',
                 isSel ? 'rgba(103, 232, 249, 0.34)' : 'rgba(56, 189, 248, 0.24)'
               );
+              if (isSel && subSel === 'base') {
+                wctx.strokeStyle = '#67e8f9';
+                wctx.lineWidth = 2 * dpr;
+                wctx.strokeRect(baseX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, baseX2 - baseX1 - 2 * dpr), laneH - 2 * dpr);
+              }
             }
 
             if (pullX2 > pullX1) {
-              wctx.fillStyle = subSel === 'pulled' ? '#6b330c' : '#4a2308';
+              wctx.fillStyle = subSel === 'pulled' ? '#78350f' : '#4a2308';
               wctx.fillRect(pullX1, laneTop, pullX2 - pullX1, laneH);
               this.drawCapCutWaveRange(
                 seg, pullRawA, pullRawB, laneTop, laneH, dpr,
-                '#fbbf24', 'rgba(251, 191, 36, 0.34)'
+                '#fbbf24', 'rgba(251, 191, 36, 0.36)'
               );
+              if (isSel && subSel === 'pulled') {
+                wctx.strokeStyle = '#fde047';
+                wctx.lineWidth = 2.2 * dpr;
+                wctx.strokeRect(pullX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, pullX2 - pullX1 - 2 * dpr), laneH - 2 * dpr);
+              }
             }
 
             wctx.strokeStyle = subSel === 'pulled' ? '#fde047' : '#fbbf24';
@@ -1349,7 +1396,6 @@
           }
         }
 
-        // Always show consistent, high-visibility Left & Right pull bars whenever clip is selected
         if (isSel) {
           const boxW = Math.max(4 * dpr, rawX2 - rawX1);
           wctx.strokeStyle = '#ffffff';
@@ -1392,7 +1438,7 @@
     renderCards() {
       segList.innerHTML = '';
       if (!state.sourceBuffer || state.segments.length === 0) {
-        segList.innerHTML = `<div style="text-align:center;color:var(--muted);padding:18px;font-size:0.82rem;">Tap Browse MP3 to load an audio file.</div>`;
+        segList.innerHTML = `<div style="text-align:center;color:var(--muted);padding:18px;font-size:0.82rem;"></div>`;
         return;
       }
 
@@ -1422,7 +1468,7 @@
 
         const playBtnClip = document.createElement('button');
         playBtnClip.className = 'btn btn-sm ' + (state.activePlayingSegId === seg.id ? 'btn-warn' : 'btn-primary');
-        playBtnClip.textContent = state.activePlayingSegId === seg.id ? '■ Playing' : '▶ Clip';
+        playBtnClip.textContent = state.activePlayingSegId === seg.id ? '❚❚' : '▶ Clip';
         playBtnClip.onclick = (e) => {
           e.stopPropagation();
           state.selectedSegId = seg.id;
@@ -1436,7 +1482,8 @@
         const timeInfo = document.createElement('div');
         timeInfo.className = 'seg-time';
         const extras = [];
-        if (hasPulledSubSplit(seg)) extras.push(`Tail Sub-Part (${state.selectedSubPart?.segId === seg.id ? state.selectedSubPart.part.toUpperCase() : 'attached'})`);
+        if (hasPulledSubSplit(seg)) extras.push(state.selectedSubPart?.segId === seg.id ? `Sub:${state.selectedSubPart.part}` : 'Sub-Tail');
+        if (seg.fadeIn > 0 || seg.fadeOut > 0) extras.push(`Fade ${seg.fadeIn.toFixed(1)}s/${seg.fadeOut.toFixed(1)}s`);
         if (seg.removeVoice) extras.push('No Voice');
         if (seg.sepChannel) extras.push(`${seg.sepChannel}-Ch`);
         if (seg.reduceNoise) extras.push('De-Noise');
@@ -1462,20 +1509,12 @@
         volSlider.oninput = () => { seg.gain = parseFloat(volSlider.value); volVal.textContent = `Vol: ${Math.round(seg.gain * 100)}%`; StorageMod.save(false); };
         volWrap.append(volVal, volSlider);
 
-        const fadeWrap = document.createElement('label');
-        const fadeVal = document.createElement('span');
-        fadeVal.textContent = `Fade: ${seg.fadeIn.toFixed(1)}s`;
-        const fadeSlider = document.createElement('input');
-        fadeSlider.type = 'range'; fadeSlider.min = 0; fadeSlider.max = 3; fadeSlider.step = 0.1; fadeSlider.value = seg.fadeIn;
-        fadeSlider.oninput = () => { const v = parseFloat(fadeSlider.value); seg.fadeIn = v; seg.fadeOut = v; fadeVal.textContent = `Fade: ${v.toFixed(1)}s`; PopToolsMod.syncUI(); StorageMod.save(false); };
-        fadeWrap.append(fadeVal, fadeSlider);
-
         const wavBtn = document.createElement('button');
         wavBtn.className = 'btn btn-sm btn-blue';
         wavBtn.textContent = '⬇ WAV';
         wavBtn.onclick = () => exportWav(seg);
 
-        controls.append(volWrap, fadeWrap, wavBtn);
+        controls.append(volWrap, wavBtn);
 
         const actions = document.createElement('div');
         actions.className = 'seg-actions';
@@ -1515,7 +1554,7 @@
   };
 
   // =========================================================================
-  // DRAG, CONSISTENT PULL BARS, WHOLE-WAVE MOVE & LIGHT MAGNET
+  // DRAG, SUB-SPLIT SELECTION, CONTINUOUS PLAY ON DRAG & LIGHT MAGNET
   // =========================================================================
   const DragMod = {
     mode: null,
@@ -1653,6 +1692,7 @@
 
       const hit = this.hitClipWithPart(x, y, rect);
       if (hit) {
+        // Tapping directly on sub-split selects sub-part; tapping main selects whole block together with sub-split
         state.selectedSegId = hit.seg.id;
         state.selectedSubPart = hasPulledSubSplit(hit.seg)
           ? { segId: hit.seg.id, part: hit.part, splitRaw: hit.seg.pullSplitRaw }
@@ -1765,7 +1805,8 @@
       TimelineMod.refreshAll();
       MarkerMod.refreshUI();
       StorageMod.save(false);
-      if (prev === 'wave' && this.wasPlaying) AudioMod.playTimeline(state.cursorPos);
+      // Continually play from dragged position when manually dragged while playing
+      if (this.wasPlaying) AudioMod.playTimeline(state.cursorPos);
       this.wasPlaying = false;
       setTimeout(() => { this.touchHandled = false; }, 120);
     }
@@ -1775,7 +1816,7 @@
   // MODULE 4: SAFE STORAGE & WAV EXPORT
   // =========================================================================
   const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v12',
+    DB: 'Mp3SplitterEditorDB_v13',
     STORE: 'store',
 
     open() {
@@ -1895,13 +1936,37 @@
   }
 
   popSplitBtn.onclick = () => TimelineMod.splitAtCenter();
-  popFadeInBtn.onclick = () => PopToolsMod.toggleFadeIn();
-  popFadeOutBtn.onclick = () => PopToolsMod.toggleFadeOut();
+  popFadeBtn.onclick = () => PopToolsMod.openFadeModal();
   popDupBtn.onclick = () => PopToolsMod.duplicateSelected();
   popNoVoiceBtn.onclick = () => PopToolsMod.toggleRemoveVoice();
   popSepAudioBtn.onclick = () => PopToolsMod.separateAudio();
   popDenNoiseBtn.onclick = () => PopToolsMod.toggleReduceNoise();
   popDeleteBtn.onclick = () => PopToolsMod.deleteSelected();
+
+  closeFadeModalBtn.onclick = () => PopToolsMod.closeFadeModal();
+  doneFadeBtn.onclick = () => PopToolsMod.closeFadeModal();
+  fadeModal.onclick = () => PopToolsMod.closeFadeModal();
+  resetFadeBtn.onclick = () => {
+    const sel = getSelectedSeg();
+    if (!sel) return;
+    sel.fadeIn = 0; sel.fadeOut = 0;
+    modalFadeInSlider.value = 0; modalFadeOutSlider.value = 0;
+    modalFadeInVal.textContent = '0.0s'; modalFadeOutVal.textContent = '0.0s';
+  };
+  modalFadeInSlider.oninput = () => {
+    const sel = getSelectedSeg();
+    if (!sel) return;
+    const v = parseFloat(modalFadeInSlider.value);
+    sel.fadeIn = v;
+    modalFadeInVal.textContent = `${v.toFixed(1)}s`;
+  };
+  modalFadeOutSlider.oninput = () => {
+    const sel = getSelectedSeg();
+    if (!sel) return;
+    const v = parseFloat(modalFadeOutSlider.value);
+    sel.fadeOut = v;
+    modalFadeOutVal.textContent = `${v.toFixed(1)}s`;
+  };
 
   undoBtn.onclick = () => HistoryMod.undo();
   redoBtn.onclick = () => HistoryMod.redo();
@@ -1909,9 +1974,11 @@
   browseMp3Btn.onclick = () => AudioMod.openPicker();
   mp3Input.onchange = (e) => { if (e.target.files?.[0]) AudioMod.loadFile(e.target.files[0]); };
 
-  playBtn.onclick = () => { if (state.sourceBuffer) AudioMod.playTimeline(state.cursorPos); };
-  pauseBtn.onclick = () => AudioMod.stop(true);
-  splitBtn.onclick = () => TimelineMod.splitAtCenter();
+  playToggleBtn.onclick = () => {
+    if (!state.sourceBuffer) return;
+    if (state.isPlaying) AudioMod.stop(true);
+    else AudioMod.playTimeline(state.cursorPos);
+  };
 
   markerBtn.onclick = () => MarkerMod.setOrReplace();
   removeMarkerBtn.onclick = () => MarkerMod.remove();
