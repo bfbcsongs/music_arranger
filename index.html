@@ -129,13 +129,11 @@
   <span class="status-pill" id="saveStatus">Auto-Saved</span>
 </header>
 
-<!-- Local Audio Storage Access Notification -->
 <div class="storage-notif" id="storageNotif">
   <span id="storageMsg">Allow access to local audio storage to browse MP3 files from your device.</span>
   <button class="btn btn-blue btn-sm" id="allowStorageBtn" type="button">Allow & Browse</button>
 </div>
 
-<!-- Load & Project Save/Export -->
 <div class="panel">
   <div class="row">
     <button class="btn btn-primary btn-sm" id="browseMp3Btn" type="button">📂 Browse MP3</button>
@@ -147,7 +145,6 @@
   </div>
 </div>
 
-<!-- Waveform & Split Bar -->
 <div class="panel">
   <div class="wave-box" id="waveBox">
     <canvas id="waveCanvas"></canvas>
@@ -164,7 +161,6 @@
   </div>
 </div>
 
-<!-- Edited Clips / Segments -->
 <div class="panel" style="flex:1;">
   <div class="row" style="justify-content:space-between; margin-bottom:8px;">
     <strong style="font-size:0.85rem;">EDITED CLIPS & SECTIONS</strong>
@@ -191,8 +187,8 @@
   let zoom = 1;
   let segments = [];
 
+  // Waveform drag state (wave scrolls under fixed center line)
   let isDraggingWave = false;
-  let hasDraggedMoved = false;
   let dragStartX = 0;
   let dragStartCursorPos = 0;
   let wasPlayingBeforeDrag = false;
@@ -722,6 +718,7 @@
     segments.forEach((seg, idx) => setTimeout(() => exportSegmentWav(seg), idx * 250));
   };
 
+  // --- Scrolling Waveform under Fixed Center Line ---
   function drawWave() {
     const dpr = window.devicePixelRatio || 1;
     const rect = waveCanvas.getBoundingClientRect();
@@ -732,59 +729,81 @@
     }
     const w = waveCanvas.width;
     const h = waveCanvas.height;
+    const centerX = w * 0.5;
     wctx.clearRect(0, 0, w, h);
-    if (!sourceBuffer) return;
+
+    // Subtle center guide
+    wctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    wctx.lineWidth = 1 * dpr;
+    wctx.beginPath();
+    wctx.moveTo(0, h * 0.5);
+    wctx.lineTo(w, h * 0.5);
+    wctx.stroke();
+
+    if (!sourceBuffer) {
+      // Fixed center cursor even before load
+      wctx.strokeStyle = '#ff5252';
+      wctx.lineWidth = 2 * dpr;
+      wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
+      return;
+    }
 
     const totalDur = sourceBuffer.duration;
     const pos = getLivePos();
-    const winDur = totalDur / zoom;
-    const viewStart = zoom > 1 ? Math.max(0, Math.min(totalDur - winDur, pos - winDur * 0.35)) : 0;
-    const viewEnd = viewStart + winDur;
+    // Seconds visible across full canvas width
+    const visibleDur = Math.max(0.4, totalDur / zoom);
+    const secPerPx = visibleDur / w;
+
+    // pos is locked to centerX so the waveform scrolls smoothly as pos advances or when dragged
+    const viewStart = pos - centerX * secPerPx;
+    const viewEnd = pos + (w - centerX) * secPerPx;
 
     const chan = sourceBuffer.getChannelData(0);
     const sr = sourceBuffer.sampleRate;
-    const sIdx = Math.floor(viewStart * sr);
-    const eIdx = Math.min(chan.length, Math.floor(viewEnd * sr));
-    const step = Math.max(1, Math.floor((eIdx - sIdx) / w));
 
     wctx.fillStyle = '#38bdf8';
-    for (let x = 0; x < w; x++) {
-      const idx = sIdx + x * step;
-      if (idx >= chan.length) break;
+    for (let px = 0; px < w; px++) {
+      const tStart = viewStart + px * secPerPx;
+      if (tStart < 0 || tStart >= totalDur) continue;
+      const tEnd = Math.min(totalDur, tStart + secPerPx);
+      const sIdx = Math.max(0, Math.floor(tStart * sr));
+      const eIdx = Math.min(chan.length, Math.ceil(tEnd * sr));
+      if (eIdx <= sIdx) continue;
+
       let min = 1, max = -1;
-      for (let j = 0; j < step && idx + j < chan.length; j += Math.max(1, Math.floor(step / 6))) {
-        const v = chan[idx + j];
+      const stride = Math.max(1, Math.floor((eIdx - sIdx) / 6));
+      for (let j = sIdx; j < eIdx; j += stride) {
+        const v = chan[j];
         if (v < min) min = v;
         if (v > max) max = v;
       }
       const top = ((1 - max) * 0.5) * h;
       const bot = ((1 - min) * 0.5) * h;
-      wctx.fillRect(x, top, Math.max(1, dpr * 0.8), Math.max(1.5 * dpr, bot - top));
+      wctx.fillRect(px, top, Math.max(1, dpr * 0.8), Math.max(1.5 * dpr, bot - top));
     }
 
+    // Draw scrolling clip boundaries
     segments.forEach((seg) => {
       if (seg.start >= viewStart && seg.start <= viewEnd) {
-        const sx = ((seg.start - viewStart) / winDur) * w;
+        const sx = (seg.start - viewStart) / secPerPx;
         wctx.strokeStyle = seg.id === selectedSegId ? '#00e676' : '#ffab00';
         wctx.lineWidth = 2 * dpr;
         wctx.beginPath(); wctx.moveTo(sx, 0); wctx.lineTo(sx, h); wctx.stroke();
       }
     });
 
-    if (pos >= viewStart && pos <= viewEnd) {
-      const px = ((pos - viewStart) / winDur) * w;
-      wctx.strokeStyle = '#ff5252';
-      wctx.lineWidth = 2 * dpr;
-      wctx.beginPath(); wctx.moveTo(px, 0); wctx.lineTo(px, h); wctx.stroke();
-    }
+    // Fixed Center Split / Playhead Line
+    wctx.strokeStyle = '#ff5252';
+    wctx.lineWidth = 2.2 * dpr;
+    wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
   }
 
+  // --- Drag Waveform Directly under Fixed Center Line ---
   function startWaveDrag(clientX) {
     if (!sourceBuffer) return;
     wasPlayingBeforeDrag = isPlaying;
     if (isPlaying) stopPlayback(true);
     isDraggingWave = true;
-    hasDraggedMoved = false;
     dragStartX = clientX;
     dragStartCursorPos = cursorPos;
     waveBox.classList.add('dragging');
@@ -795,31 +814,20 @@
     const rect = waveCanvas.getBoundingClientRect();
     if (rect.width <= 0) return;
     const dx = clientX - dragStartX;
-    if (Math.abs(dx) > 3) hasDraggedMoved = true;
-
     const totalDur = sourceBuffer.duration;
-    const winDur = totalDur / zoom;
-    const secDelta = -(dx / rect.width) * winDur;
-    cursorPos = Math.max(0, Math.min(totalDur, dragStartCursorPos + secDelta));
+    const visibleDur = Math.max(0.4, totalDur / zoom);
+    const secPerPx = visibleDur / rect.width;
+
+    // Dragging wave right moves earlier time under center line; dragging left moves later time
+    cursorPos = Math.max(0, Math.min(totalDur, dragStartCursorPos - dx * secPerPx));
     updateReadouts();
     drawWave();
   }
 
-  function endWaveDrag(clientX) {
+  function endWaveDrag() {
     if (!isDraggingWave || !sourceBuffer) return;
-    const moved = hasDraggedMoved;
     isDraggingWave = false;
     waveBox.classList.remove('dragging');
-
-    if (!moved && typeof clientX === 'number') {
-      const rect = waveCanvas.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      const totalDur = sourceBuffer.duration;
-      const winDur = totalDur / zoom;
-      const viewStart = zoom > 1 ? Math.max(0, Math.min(totalDur - winDur, dragStartCursorPos - winDur * 0.35)) : 0;
-      cursorPos = Math.max(0, Math.min(totalDur, viewStart + ratio * winDur));
-    }
-
     updateReadouts();
     drawWave();
     autoSave(false);
@@ -844,9 +852,8 @@
     }
   }, { passive: false });
 
-  waveCanvas.addEventListener('touchend', (e) => {
-    const t = e.changedTouches && e.changedTouches[0];
-    endWaveDrag(t ? t.clientX : null);
+  waveCanvas.addEventListener('touchend', () => {
+    if (isDraggingWave) endWaveDrag();
   });
 
   waveCanvas.addEventListener('mousedown', (e) => {
@@ -858,8 +865,8 @@
     if (isDraggingWave) moveWaveDrag(e.clientX);
   });
 
-  window.addEventListener('mouseup', (e) => {
-    if (isDraggingWave) endWaveDrag(e.clientX);
+  window.addEventListener('mouseup', () => {
+    if (isDraggingWave) endWaveDrag();
   });
 
   mp3Input.addEventListener('change', async (e) => {
