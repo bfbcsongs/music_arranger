@@ -156,7 +156,7 @@
     <canvas id="waveCanvas"></canvas>
   </div>
   <div class="wave-hint">
-    <span>Drag wave Left/Right • 2-finger pinch = Zoom • Pull Left/Right bars</span>
+    <span>Drag clip = Move wave • Pull bars = Trim/Magnet • 2-finger = Zoom</span>
     <span id="zoomBadge" style="color:var(--wave);font-family:monospace;">1.0x</span>
   </div>
   <div class="meta-bar">
@@ -193,6 +193,7 @@
   const NUM_LAYERS = 3;
   const RULER_H_CSS = 22;
   const BASE_PX_PER_SEC = 52;
+  const MAGNET_TOL_SEC = 0.08;
 
   const state = {
     audioCtx: null,
@@ -249,6 +250,12 @@
     const s = Math.floor(sec % 60);
     const ms = Math.floor((sec % 1) * 100);
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
+  }
+
+  function vibrateSnap() {
+    if (navigator.vibrate) {
+      try { navigator.vibrate(18); } catch (_) {}
+    }
   }
 
   // =========================================================================
@@ -392,16 +399,22 @@
   };
 
   // =========================================================================
-  // MODULE 2: MARKER LOGIC
+  // MODULE 2: MARKER LOGIC (Always visible button + appears on split waves)
   // =========================================================================
   const MarkerMod = {
     isCoveredBySeg(seg) {
       if (!state.waveMarker || !seg) return false;
-      const tol = 0.04;
+      const tol = 0.06;
       return state.waveMarker.time >= seg.start - tol && state.waveMarker.time <= seg.end + tol;
     },
 
-    shouldAppear() {
+    // Appear when split exists or covered by any wave
+    shouldAppearOnSeg(seg) {
+      if (!state.waveMarker || !seg) return false;
+      return this.isCoveredBySeg(seg) || (state.segments.length > 1 && state.waveMarker.revealed);
+    },
+
+    shouldAppearGlobal() {
       if (!state.waveMarker) return false;
       return state.waveMarker.revealed || state.segments.some(s => this.isCoveredBySeg(s));
     },
@@ -410,8 +423,8 @@
       if (!state.sourceBuffer) return;
       const pos = AudioMod.getPos();
       const existed = !!state.waveMarker;
-      const covered = state.segments.some(s => pos >= s.start - 0.04 && pos <= s.end + 0.04);
-      state.waveMarker = { time: pos, revealed: covered };
+      const covered = state.segments.some(s => pos >= s.start - 0.06 && pos <= s.end + 0.06);
+      state.waveMarker = { time: pos, revealed: covered || state.segments.length > 1 };
       this.refreshUI();
       TimelineMod.renderCards();
       TimelineMod.draw();
@@ -428,30 +441,34 @@
       notify('', '◆ Marker removed');
     },
 
-    syncWithSeg(seg) {
-      if (!state.waveMarker || !seg) return;
-      if (this.isCoveredBySeg(seg)) state.waveMarker.revealed = true;
+    syncWithSegments() {
+      if (!state.waveMarker) return;
+      if (state.segments.some(s => this.isCoveredBySeg(s))) {
+        state.waveMarker.revealed = true;
+      }
       this.refreshUI();
     },
 
     refreshUI() {
+      // Marker button is ALWAYS visible
+      markerBtn.style.display = 'inline-block';
       if (!state.waveMarker) {
         markerStatusPill.textContent = '◆ MARKER: NONE';
         markerStatusPill.className = 'marker-pill';
         markerBtn.textContent = '◆ Marker';
         removeMarkerBtn.style.display = 'none';
       } else {
-        const appeared = this.shouldAppear();
+        const appeared = this.shouldAppearGlobal();
         markerStatusPill.textContent = `◆ MARK @ ${fmtTime(state.waveMarker.time)}${appeared ? ' • VISIBLE' : ''}`;
         markerStatusPill.className = 'marker-pill' + (appeared ? ' appeared' : '');
-        markerBtn.textContent = '◆ Replace';
+        markerBtn.textContent = '◆ Marker';
         removeMarkerBtn.style.display = 'inline-block';
       }
     }
   };
 
   // =========================================================================
-  // MODULE 3: TIMELINE, CLIP WRAPPING & DUAL PULLING BARS
+  // MODULE 3: TIMELINE, CLIP MOVE, MAGNET SNAP & MARKERS ON SPLIT WAVES
   // =========================================================================
   const TimelineMod = {
     getMetrics(cssW) {
@@ -463,6 +480,38 @@
       const viewStart = pos - centerCssX * secPerPx;
       const viewEnd = pos + (cssW - centerCssX) * secPerPx;
       return { totalDur, pos, pxPerSec, secPerPx, viewStart, viewEnd };
+    },
+
+    // Collect all tail/edge timestamps of other waves for magnet detection
+    getOtherEdges(excludeSegId) {
+      const edges = [];
+      state.segments.forEach((s) => {
+        if (s.id !== excludeSegId) {
+          edges.push(s.start, s.end);
+        }
+      });
+      return edges;
+    },
+
+    // Soft magnet snap: snaps if within MAGNET_TOL_SEC, but allows pulling past if dragged further
+    applyMagnetEdge(targetTime, excludeSegId, snapKey) {
+      const edges = this.getOtherEdges(excludeSegId);
+      let snappedTo = null;
+      for (const e of edges) {
+        if (Math.abs(targetTime - e) <= MAGNET_TOL_SEC) {
+          snappedTo = e;
+          break;
+        }
+      }
+      if (snappedTo !== null) {
+        if (DragMod.lastSnapKey !== `${snapKey}:${snappedTo.toFixed(3)}`) {
+          DragMod.lastSnapKey = `${snapKey}:${snappedTo.toFixed(3)}`;
+          vibrateSnap();
+        }
+        return snappedTo;
+      }
+      DragMod.lastSnapKey = null;
+      return targetTime;
     },
 
     splitAtCenter() {
@@ -487,15 +536,14 @@
 
       state.segments.splice(idx, 1, a, b);
       state.selectedSegId = b.id;
-      MarkerMod.syncWithSeg(a);
-      MarkerMod.syncWithSeg(b);
+      MarkerMod.syncWithSegments();
       this.refreshAll();
       StorageMod.save(false);
     },
 
     setLayer(seg, layerIdx) {
       seg.layer = Math.max(0, Math.min(NUM_LAYERS - 1, layerIdx));
-      MarkerMod.syncWithSeg(seg);
+      MarkerMod.syncWithSegments();
       this.refreshAll();
       StorageMod.save(false);
     },
@@ -666,6 +714,14 @@
           wctx.fillText(seg.name, drawX1 + 6 * dpr, laneTop + 11 * dpr);
         }
 
+        // Draw marker on this wave if covered or if split wave reveals it
+        if (state.waveMarker && MarkerMod.shouldAppearOnSeg(seg)) {
+          const mx = ((state.waveMarker.time - viewStart) / secPerPx) * dpr;
+          if (mx >= rawX1 && mx <= rawX2) {
+            this.drawDiamond(mx, laneTop + laneH * 0.5, dpr, true);
+          }
+        }
+
         if (isSel) {
           const boxW = Math.max(4 * dpr, rawX2 - rawX1);
           wctx.strokeStyle = '#ffffff';
@@ -692,10 +748,7 @@
 
       if (state.waveMarker && state.waveMarker.time >= viewStart && state.waveMarker.time <= viewEnd) {
         const mx = ((state.waveMarker.time - viewStart) / secPerPx) * dpr;
-        const active = MarkerMod.shouldAppear();
-        const coverSeg = state.segments.find(s => MarkerMod.isCoveredBySeg(s));
-        const mLayer = coverSeg ? (coverSeg.layer || 0) : 1;
-        this.drawDiamond(mx, rulerH + mLayer * layerH + layerH * 0.5, dpr, active);
+        this.drawDiamond(mx, rulerH * 0.5 + 2 * dpr, dpr, MarkerMod.shouldAppearGlobal());
       }
 
       wctx.strokeStyle = '#ffffff';
@@ -748,7 +801,7 @@
         timeInfo.textContent = `Layer ${(seg.layer || 0) + 1} • ${fmtTime(seg.start)} → ${fmtTime(seg.end)}`;
         card.append(top, timeInfo);
 
-        if (state.waveMarker && MarkerMod.isCoveredBySeg(seg)) {
+        if (state.waveMarker && MarkerMod.shouldAppearOnSeg(seg)) {
           const note = document.createElement('div');
           note.className = 'seg-reached-note';
           note.textContent = `◆ Marker @ ${fmtTime(state.waveMarker.time)}`;
@@ -819,16 +872,19 @@
   };
 
   // =========================================================================
-  // DRAG & 2-FINGER PINCH ZOOM MODULE (Pointer + Touch unified)
+  // DRAG, CLIP MOVE, MAGNET SNAP & 2-FINGER PINCH ZOOM MODULE
   // =========================================================================
   const DragMod = {
-    mode: null, // null | 'pinch' | 'pull-left' | 'pull-right' | 'wave'
+    mode: null, // null | 'pinch' | 'pull-left' | 'pull-right' | 'move-clip' | 'wave'
     segId: null,
     startX: 0,
     startCursor: 0,
     startEdgeTime: 0,
+    startClipStart: 0,
+    startClipEnd: 0,
     pinchStartDist: 0,
     pinchStartZoom: 1.0,
+    lastSnapKey: null,
     wasPlaying: false,
     touchHandled: false,
 
@@ -836,7 +892,6 @@
       return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
     },
 
-    // Check left or right pulling bar on selected clip when cut/split exists
     hitPullBar(cssX, cssY, rect) {
       if (!state.sourceBuffer || cssY < RULER_H_CSS || state.segments.length <= 1) return null;
       const sel = state.segments.find(s => s.id === state.selectedSegId);
@@ -848,7 +903,7 @@
 
       const leftX = (sel.start - viewStart) / secPerPx;
       const rightX = (sel.end - viewStart) / secPerPx;
-      const hitPad = 26;
+      const hitPad = 24;
 
       if (Math.abs(cssX - leftX) <= hitPad) return { seg: sel, edge: 'left' };
       if (Math.abs(cssX - rightX) <= hitPad) return { seg: sel, edge: 'right' };
@@ -908,6 +963,7 @@
       if (state.isPlaying) AudioMod.stop(true);
       this.startX = cx;
       this.startCursor = state.cursorPos;
+      this.lastSnapKey = null;
 
       const pullHit = this.hitPullBar(x, y, rect);
       if (pullHit) {
@@ -923,14 +979,17 @@
         return;
       }
 
-      // If tapping inside a clip, select it & switch layer if dragged vertically,
-      // while ALWAYS letting horizontal drag move the wave/timeline freely left & right
       const clip = this.hitClip(x, y, rect);
       if (clip) {
         state.selectedSegId = clip.id;
+        this.segId = clip.id;
+        this.mode = 'move-clip';
+        this.startClipStart = clip.start;
+        this.startClipEnd = clip.end;
+      } else {
+        this.segId = null;
+        this.mode = 'wave';
       }
-      this.mode = 'wave';
-      this.segId = clip ? clip.id : null;
 
       waveBox.classList.add('dragging');
       TimelineMod.refreshAll();
@@ -947,32 +1006,77 @@
       if (this.mode === 'pull-left') {
         const seg = state.segments.find(s => s.id === this.segId);
         if (!seg) return;
-        seg.start = Math.max(0, Math.min(seg.end - 0.05, this.startEdgeTime + dx * secPerPx));
-        MarkerMod.syncWithSeg(seg);
+        let nextStart = Math.max(0, Math.min(seg.end - 0.05, this.startEdgeTime + dx * secPerPx));
+        nextStart = TimelineMod.applyMagnetEdge(nextStart, seg.id, 'L');
+        seg.start = Math.max(0, Math.min(seg.end - 0.05, nextStart));
+        MarkerMod.syncWithSegments();
         TimelineMod.renderCards();
         TimelineMod.draw();
       } else if (this.mode === 'pull-right') {
         const seg = state.segments.find(s => s.id === this.segId);
         if (!seg) return;
-        seg.end = Math.max(seg.start + 0.05, Math.min(totalDur, this.startEdgeTime + dx * secPerPx));
-        MarkerMod.syncWithSeg(seg);
+        let nextEnd = Math.max(seg.start + 0.05, Math.min(totalDur, this.startEdgeTime + dx * secPerPx));
+        nextEnd = TimelineMod.applyMagnetEdge(nextEnd, seg.id, 'R');
+        seg.end = Math.max(seg.start + 0.05, Math.min(totalDur, nextEnd));
+        MarkerMod.syncWithSegments();
+        TimelineMod.renderCards();
+        TimelineMod.draw();
+      } else if (this.mode === 'move-clip') {
+        const seg = state.segments.find(s => s.id === this.segId);
+        if (!seg) return;
+
+        // Layer switch on vertical drag
+        if (typeof cy === 'number') {
+          const layerH = Math.max(1, (rect.height - RULER_H_CSS) / NUM_LAYERS);
+          const nextL = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cy - rect.top - RULER_H_CSS) / layerH)));
+          if (seg.layer !== nextL) seg.layer = nextL;
+        }
+
+        // Move whole cut clip horizontally with magnet snap to other waves' tails
+        const dur = Math.max(0.05, this.startClipEnd - this.startClipStart);
+        const deltaT = dx * secPerPx;
+        let candStart = this.startClipStart + deltaT;
+        let candEnd = this.startClipEnd + deltaT;
+
+        const edges = TimelineMod.getOtherEdges(seg.id);
+        let snapped = false;
+        for (const e of edges) {
+          if (Math.abs(candStart - e) <= MAGNET_TOL_SEC) {
+            candStart = e;
+            candEnd = e + dur;
+            snapped = true;
+            break;
+          }
+          if (Math.abs(candEnd - e) <= MAGNET_TOL_SEC) {
+            candEnd = e;
+            candStart = e - dur;
+            snapped = true;
+            break;
+          }
+        }
+
+        if (snapped) {
+          const key = `M:${candStart.toFixed(3)}:${candEnd.toFixed(3)}`;
+          if (this.lastSnapKey !== key) {
+            this.lastSnapKey = key;
+            vibrateSnap();
+          }
+        } else {
+          this.lastSnapKey = null;
+        }
+
+        if (candStart < 0) { candStart = 0; candEnd = dur; }
+        if (candEnd > totalDur) { candEnd = totalDur; candStart = Math.max(0, totalDur - dur); }
+
+        seg.start = candStart;
+        seg.end = candEnd;
+        state.cursorPos = Math.max(0, Math.min(totalDur, this.startCursor - deltaT));
+
+        MarkerMod.syncWithSegments();
+        TimelineMod.updateReadouts();
         TimelineMod.renderCards();
         TimelineMod.draw();
       } else if (this.mode === 'wave') {
-        // Vertical drag on a clip switches its layer L1-L3
-        if (this.segId && typeof cy === 'number') {
-          const seg = state.segments.find(s => s.id === this.segId);
-          if (seg) {
-            const layerH = Math.max(1, (rect.height - RULER_H_CSS) / NUM_LAYERS);
-            const nextL = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cy - rect.top - RULER_H_CSS) / layerH)));
-            if (seg.layer !== nextL) {
-              seg.layer = nextL;
-              MarkerMod.syncWithSeg(seg);
-              TimelineMod.renderCards();
-            }
-          }
-        }
-        // Horizontal drag moves the whole wave/timeline freely left & right
         state.cursorPos = Math.max(0, Math.min(totalDur, this.startCursor - dx * secPerPx));
         TimelineMod.updateReadouts();
         TimelineMod.draw();
@@ -984,6 +1088,7 @@
       const prev = this.mode;
       this.mode = null;
       this.segId = null;
+      this.lastSnapKey = null;
       waveBox.classList.remove('dragging');
       TimelineMod.refreshAll();
       MarkerMod.refreshUI();
@@ -998,7 +1103,7 @@
   // MODULE 4: SAFE STORAGE & WAV EXPORT
   // =========================================================================
   const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v5',
+    DB: 'Mp3SplitterEditorDB_v6',
     STORE: 'store',
 
     open() {
