@@ -13,8 +13,6 @@
     --muted: #8b95a5;
     --accent: #00e676;
     --accent-dim: rgba(0, 230, 118, 0.14);
-    --clip-bg: #114b5f;
-    --clip-sel: #16697a;
     --wave: #48cae4;
     --warn: #ffab00;
     --danger: #ff5252;
@@ -39,22 +37,19 @@
     background: var(--card); border: 1px solid var(--border);
     border-radius: 12px; padding: 10px; margin-bottom: 10px;
   }
-  .storage-notif {
+  .notif {
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
     background: rgba(72, 202, 228, 0.1); border: 1px solid rgba(72, 202, 228, 0.4);
     border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; font-size: 0.78rem;
   }
-  .storage-notif.granted {
-    background: rgba(0, 230, 118, 0.1); border-color: rgba(0, 230, 118, 0.45);
-  }
-  .storage-notif.error {
-    background: rgba(255, 82, 82, 0.12); border-color: rgba(255, 82, 82, 0.5);
-  }
+  .notif.ok { background: rgba(0, 230, 118, 0.1); border-color: rgba(0, 230, 118, 0.45); }
+  .notif.err { background: rgba(255, 82, 82, 0.12); border-color: rgba(255, 82, 82, 0.5); }
+
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .btn {
     background: #1c222d; color: var(--text); border: 1px solid var(--border);
     border-radius: 8px; padding: 9px 11px; font-size: 0.82rem; font-weight: 600;
-    cursor: pointer; text-align: center; transition: 0.1s;
+    cursor: pointer; text-align: center;
   }
   .btn:active { transform: scale(0.97); }
   .btn-primary { background: var(--accent); color: #000; border: none; }
@@ -87,7 +82,6 @@
   .transport-grid {
     display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px;
   }
-
   .marker-bar {
     display: flex; justify-content: space-between; align-items: center; gap: 6px;
     margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
@@ -103,7 +97,6 @@
     background: rgba(0, 230, 118, 0.22); color: var(--accent);
     border-color: var(--accent);
   }
-
   .seg-list {
     display: flex; flex-direction: column; gap: 8px;
     max-height: 42vh; overflow-y: auto;
@@ -112,28 +105,16 @@
     background: #0d1117; border: 1px solid var(--border);
     border-radius: 10px; padding: 10px;
   }
-  .seg-card.selected {
-    border-color: var(--accent); background: var(--accent-dim);
-  }
-  .seg-top {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
-  }
+  .seg-card.selected { border-color: var(--accent); background: var(--accent-dim); }
+  .seg-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .seg-title-input {
     flex: 1; background: transparent; border: 1px solid transparent;
     color: var(--text); font-weight: 700; font-size: 0.9rem;
     padding: 4px 6px; border-radius: 6px; min-width: 0;
   }
-  .seg-title-input:focus {
-    background: #161b22; border-color: var(--accent); outline: none;
-  }
-  .seg-time {
-    font-family: monospace; font-size: 0.75rem; color: var(--muted);
-    margin: 4px 0 8px 6px;
-  }
-  .seg-reached-note {
-    font-size: 0.72rem; color: var(--accent); font-weight: 700;
-    margin: 0 0 8px 6px;
-  }
+  .seg-title-input:focus { background: #161b22; border-color: var(--accent); outline: none; }
+  .seg-time { font-family: monospace; font-size: 0.75rem; color: var(--muted); margin: 4px 0 8px 6px; }
+  .seg-reached-note { font-size: 0.72rem; color: var(--accent); font-weight: 700; margin: 0 0 8px 6px; }
   .seg-controls {
     display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;
     align-items: center; background: rgba(255,255,255,0.02);
@@ -142,7 +123,6 @@
   .seg-controls label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
   input[type="range"] { width: 100%; accent-color: var(--accent); }
   .seg-actions { display: flex; gap: 5px; flex-wrap: wrap; }
-
   footer {
     text-align: center; margin-top: auto; padding-top: 12px;
     font-size: 0.72rem; font-style: italic; color: var(--muted);
@@ -153,18 +133,17 @@
 
 <header>
   <h1>MP3 SPLITTER & EDITOR</h1>
-  <span class="status-pill" id="saveStatus">Auto-Saved</span>
+  <span class="status-pill" id="saveStatus">Ready</span>
 </header>
 
-<div class="storage-notif" id="storageNotif">
-  <span id="storageMsg">Allow access to local audio storage to browse MP3 files from your device.</span>
-  <button class="btn btn-blue btn-sm" id="allowStorageBtn" type="button">Allow & Browse</button>
+<div class="notif" id="notifBox">
+  <span id="notifMsg">Select an MP3 file from local storage to start.</span>
+  <button class="btn btn-blue btn-sm" id="browseMp3Btn" type="button">📂 Browse MP3</button>
 </div>
+<input type="file" id="mp3Input" accept="audio/*,.mp3" hidden>
 
 <div class="panel">
   <div class="row">
-    <button class="btn btn-primary btn-sm" id="browseMp3Btn" type="button">📂 Browse MP3</button>
-    <input type="file" id="mp3Input" accept="audio/*,.mp3" hidden>
     <div id="fileName">No audio loaded</div>
     <button class="btn btn-sm" id="exportProjectBtn" type="button">💾 Project</button>
     <label class="btn btn-sm" for="importProjectInput">📥 Load Proj</label>
@@ -177,7 +156,7 @@
     <canvas id="waveCanvas"></canvas>
   </div>
   <div class="wave-hint">
-    <span>Timeline scroll • Select clip to wrap • Drag clip layers • Drag tail to ◆ mark</span>
+    <span>Scroll timeline • Select clip to wrap • Drag layers • Drag tail to ◆ mark</span>
     <span id="selectedClipBadge" style="color:#ffffff;">Selected: None</span>
   </div>
   <div class="meta-bar">
@@ -208,48 +187,38 @@
   <div class="seg-list" id="segList"></div>
 </div>
 
-<footer>created by paulm</footer>[span_2](start_span)[span_2](end_span)
+<footer>created by paulm</footer>
 
 <script>
 (() => {
   const NUM_LAYERS = 3;
   const RULER_H_CSS = 22;
 
-  let audioCtx = null;
-  let sourceBuffer = null;
-  let rawArrayBuffer = null;
-  let currentFileName = 'Extracted audio';
-  let activeSource = null;
-  let isPlaying = false;
-  let playStartCtx = 0;
-  let playStartPos = 0;
-  let cursorPos = 0;
-  let activePlayingSegId = null;
-  let selectedSegId = null;
-  let zoom = 1;
+  // --- Shared State ---
+  const state = {
+    audioCtx: null,
+    sourceBuffer: null,
+    rawArrayBuffer: null,
+    fileName: 'Extracted audio',
+    activeSource: null,
+    isPlaying: false,
+    playStartCtx: 0,
+    playStartPos: 0,
+    cursorPos: 0,
+    activePlayingSegId: null,
+    selectedSegId: null,
+    zoom: 1,
+    segments: [],
+    waveMarker: null
+  };
 
-  // Segments: { id, name, start, end, layer (0..2), gain, fadeIn, fadeOut }
-  let segments = [];
-  // Wave diamond marker: { time, revealed } or null
-  let waveMarker = null;
-
-  // Drag modes: null | 'wave' | 'clip-layer' | 'seg-end'
-  let dragMode = null;
-  let dragSegId = null;
-  let dragStartX = 0;
-  let dragStartCursorPos = 0;
-  let dragStartTimeVal = 0;
-  let wasPlayingBeforeDrag = false;
-
-  const storageNotif = document.getElementById('storageNotif');
-  const storageMsg = document.getElementById('storageMsg');
-  const allowStorageBtn = document.getElementById('allowStorageBtn');
+  // --- DOM Refs ---
+  const notifBox = document.getElementById('notifBox');
+  const notifMsg = document.getElementById('notifMsg');
   const browseMp3Btn = document.getElementById('browseMp3Btn');
   const mp3Input = document.getElementById('mp3Input');
   const fileNameEl = document.getElementById('fileName');
   const saveStatus = document.getElementById('saveStatus');
-  const exportProjectBtn = document.getElementById('exportProjectBtn');
-  const importProjectInput = document.getElementById('importProjectInput');
   const waveBox = document.getElementById('waveBox');
   const waveCanvas = document.getElementById('waveCanvas');
   const wctx = waveCanvas.getContext('2d');
@@ -264,1014 +233,18 @@
   const markerBtn = document.getElementById('markerBtn');
   const removeMarkerBtn = document.getElementById('removeMarkerBtn');
   const exportAllBtn = document.getElementById('exportAllBtn');
+  const exportProjectBtn = document.getElementById('exportProjectBtn');
+  const importProjectInput = document.getElementById('importProjectInput');
   const segList = document.getElementById('segList');
 
-  function setStorageBanner(type, text) {
-    storageNotif.className = 'storage-notif' + (type ? ' ' + type : '');
-    storageMsg.textContent = text;
+  function notify(type, msg) {
+    notifBox.className = 'notif' + (type ? ' ' + type : '');
+    notifMsg.textContent = msg;
   }
 
-  function updateSelectedBadge() {
-    const sel = segments.find(s => s.id === selectedSegId);
-    selectedClipBadge.textContent = sel ? `Selected: ${sel.name} [L${(sel.layer || 0) + 1}]` : 'Selected: None';
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   }
-
-  function isSegCoveringMarker(seg) {
-    if (!waveMarker || !seg) return false;
-    const tol = 0.04;
-    return waveMarker.time >= seg.start - tol && waveMarker.time <= seg.end + tol;
-  }
-
-  function shouldDiamondAppear() {
-    if (!waveMarker) return false;
-    return waveMarker.revealed || segments.some(s => isSegCoveringMarker(s));
-  }
-
-  function updateMarkerUI() {
-    if (!waveMarker) {
-      markerStatusPill.textContent = '◆ MARKER: NONE';
-      markerStatusPill.className = 'marker-pill';
-      markerBtn.textContent = '◆ Marker';
-      removeMarkerBtn.style.display = 'none';
-    } else {
-      const appeared = shouldDiamondAppear();
-      markerStatusPill.textContent = `◆ MARK @ ${fmtTime(waveMarker.time)}${appeared ? ' • VISIBLE' : ''}`;
-      markerStatusPill.className = 'marker-pill' + (appeared ? ' appeared' : '');
-      markerBtn.textContent = '◆ Replace';
-      removeMarkerBtn.style.display = 'inline-block';
-    }
-  }
-
-  async function requestLocalAudioStorageAndBrowse() {
-    setStorageBanner('', 'Requesting local storage audio access... Pick your MP3 file.');
-    try {
-      if (window.showOpenFilePicker) {
-        const [handle] = await window.showOpenFilePicker({
-          multiple: false,
-          types: [{
-            description: 'Audio / MP3 Files',
-            accept: { 'audio/*': ['.mp3', '.wav', '.m4a', '.ogg'] }
-          }]
-        });
-        const file = await handle.getFile();
-        setStorageBanner('granted', 'Local audio storage access granted.');
-        await loadAudioFileObject(file);
-        return;
-      }
-    } catch (err) {
-      if (err && err.name === 'AbortError') {
-        setStorageBanner('', 'File selection cancelled. Tap Allow & Browse to try again.');
-        return;
-      }
-    }
-    mp3Input.value = '';
-    mp3Input.click();
-  }
-
-  allowStorageBtn.addEventListener('click', requestLocalAudioStorageAndBrowse);
-  browseMp3Btn.addEventListener('click', requestLocalAudioStorageAndBrowse);
-
-  const DB_NAME = 'Mp3SplitterEditorDB';
-  const STORE = 'editor_store';
-
-  function openDB() {
-    return new Promise((resolve, reject) => {
-      if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = (e) => {
-        const db = e.target.result;
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-  }
-
-  async function autoSave(includeAudio = false) {
-    try {
-      saveStatus.textContent = 'Saving...';
-      const db = await openDB();
-      const tx = db.transaction(STORE, 'readwrite');
-      const store = tx.objectStore(STORE);
-      store.put(segments, 'segments');
-      store.put(waveMarker, 'waveMarker');
-      store.put(currentFileName, 'fileName');
-      store.put(cursorPos, 'cursorPos');
-      if (includeAudio && rawArrayBuffer) {
-        store.put(rawArrayBuffer, 'rawAudio');
-      }
-      tx.oncomplete = () => { saveStatus.textContent = 'Auto-Saved'; };
-    } catch (err) {
-      saveStatus.textContent = 'Memory Only';
-    }
-  }
-
-  async function restoreSavedSession() {
-    try {
-      const db = await openDB();
-      const tx = db.transaction(STORE, 'readonly');
-      const store = tx.objectStore(STORE);
-      const getItem = (k) => new Promise(res => {
-        const r = store.get(k);
-        r.onsuccess = () => res(r.result);
-        r.onerror = () => res(null);
-      });
-
-      const savedAudio = await getItem('rawAudio');
-      const savedName = await getItem('fileName');
-      const savedSegs = await getItem('segments');
-      const savedMarker = await getItem('waveMarker');
-      const savedCursor = await getItem('cursorPos');
-
-      if (savedName) currentFileName = savedName;
-      fileNameEl.textContent = currentFileName;
-      if (savedMarker && typeof savedMarker.time === 'number') {
-        waveMarker = { time: savedMarker.time, revealed: !!savedMarker.revealed };
-      }
-
-      if (savedAudio) {
-        rawArrayBuffer = savedAudio;
-        await decodeAudio(savedAudio.slice(0), false);
-        if (Array.isArray(savedSegs) && savedSegs.length > 0) {
-          segments = savedSegs.map(s => ({ ...s, layer: typeof s.layer === 'number' ? s.layer : 0 }));
-          selectedSegId = segments[0].id;
-        }
-        if (typeof savedCursor === 'number') cursorPos = savedCursor;
-        setStorageBanner('granted', 'Local audio storage ready. Saved track restored.');
-      }
-    } catch (e) {
-      saveStatus.textContent = 'Ready';
-    }
-    updateMarkerUI();
-    updateSelectedBadge();
-    renderSegments();
-    updateReadouts();
-    drawWave();
-  }
-
-  function getCtx() {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    return audioCtx;
-  }
-
-  async function loadAudioFileObject(file) {
-    if (!file) return;
-    stopPlayback(false);
-    currentFileName = file.name || 'Extracted audio';
-    fileNameEl.textContent = 'Reading ' + currentFileName + '...';
-    try {
-      const arrBuf = await file.arrayBuffer();
-      if (!arrBuf || arrBuf.byteLength === 0) {
-        throw new Error('Empty audio file or storage read blocked.');
-      }
-      rawArrayBuffer = arrBuf;
-      await decodeAudio(arrBuf.slice(0), true);
-      setStorageBanner('granted', 'Loaded from local storage: ' + currentFileName);
-      await autoSave(true);
-    } catch (err) {
-      setStorageBanner('error', 'Failed to load MP3: ' + (err.message || 'Unsupported/corrupted file or storage permission denied.'));
-      fileNameEl.textContent = 'Load failed';
-    }
-  }
-
-  async function decodeAudio(arrBuf, createDefaultClip = true) {
-    const ctx = getCtx();
-    fileNameEl.textContent = 'Decoding MP3...';
-    sourceBuffer = await new Promise((resolve, reject) => {
-      ctx.decodeAudioData(arrBuf, resolve, (e) => reject(e || new Error('Audio decode error')));
-    });
-    fileNameEl.textContent = currentFileName;
-    cursorPos = 0;
-
-    if (createDefaultClip) {
-      segments = [{
-        id: uid(),
-        name: 'Extracted audio 1',
-        start: 0,
-        end: sourceBuffer.duration,
-        layer: 0,
-        gain: 1.0,
-        fadeIn: 0,
-        fadeOut: 0
-      }];
-      waveMarker = null;
-      selectedSegId = segments[0].id;
-    }
-    updateMarkerUI();
-    updateSelectedBadge();
-    renderSegments();
-    updateReadouts();
-    drawWave();
-  }
-
-  function stopPlayback(updateCursor = true) {
-    if (activeSource) {
-      try { activeSource.stop(); } catch (e) {}
-      activeSource = null;
-    }
-    if (updateCursor && isPlaying && audioCtx) {
-      cursorPos = Math.min(sourceBuffer ? sourceBuffer.duration : 0, playStartPos + (audioCtx.currentTime - playStartCtx));
-    }
-    isPlaying = false;
-    activePlayingSegId = null;
-    renderSegments();
-  }
-
-  function playRange(startSec, endSec, seg = null) {
-    if (!sourceBuffer) return;
-    stopPlayback(false);
-
-    const ctx = getCtx();
-    const safeStart = Math.max(0, Math.min(sourceBuffer.duration - 0.01, startSec));
-    const safeEnd = Math.max(safeStart + 0.01, Math.min(sourceBuffer.duration, endSec || sourceBuffer.duration));
-    const duration = safeEnd - safeStart;
-
-    const src = ctx.createBufferSource();
-    src.buffer = sourceBuffer;
-
-    const gainNode = ctx.createGain();
-    const now = ctx.currentTime;
-    const baseGain = seg ? seg.gain : 1.0;
-    const fadeIn = seg ? Math.min(seg.fadeIn, duration * 0.45) : 0;
-    const fadeOut = seg ? Math.min(seg.fadeOut, duration * 0.45) : 0;
-
-    if (fadeIn > 0) {
-      gainNode.gain.setValueAtTime(0.0001, now);
-      gainNode.gain.linearRampToValueAtTime(baseGain, now + fadeIn);
-    } else {
-      gainNode.gain.setValueAtTime(baseGain, now);
-    }
-
-    if (fadeOut > 0 && duration > fadeOut) {
-      const fadeStartTime = now + duration - fadeOut;
-      gainNode.gain.setValueAtTime(baseGain, fadeStartTime);
-      gainNode.gain.linearRampToValueAtTime(0.0001, now + duration);
-    }
-
-    src.connect(gainNode);
-    gainNode.connect(ctx.destination);
-    src.start(now, safeStart, duration);
-
-    activeSource = src;
-    isPlaying = true;
-    playStartCtx = now;
-    playStartPos = safeStart;
-    activePlayingSegId = seg ? seg.id : null;
-
-    src.onended = () => {
-      if (activeSource === src) {
-        cursorPos = safeEnd;
-        isPlaying = false;
-        activePlayingSegId = null;
-        renderSegments();
-        updateReadouts();
-        drawWave();
-      }
-    };
-    renderSegments();
-  }
-
-  function getLivePos() {
-    if (!sourceBuffer) return 0;
-    if (dragMode === 'wave') return cursorPos;
-    if (!isPlaying || !audioCtx) return cursorPos;
-    return Math.min(sourceBuffer.duration, playStartPos + (audioCtx.currentTime - playStartCtx));
-  }
-
-  function setOrReplaceWaveMarker() {
-    if (!sourceBuffer) return;
-    const pos = getLivePos();
-    const wasExisting = !!waveMarker;
-    const covered = segments.some(s => pos >= s.start - 0.04 && pos <= s.end + 0.04);
-    waveMarker = {
-      time: pos,
-      revealed: covered
-    };
-    updateMarkerUI();
-    renderSegments();
-    setStorageBanner('granted', wasExisting
-      ? `◆ Marker replaced at ${fmtTime(pos)}.`
-      : `◆ Marker placed at ${fmtTime(pos)} — appears when a split clip or tail reaches this exact area.`);
-    autoSave(false);
-    drawWave();
-  }
-
-  function removeWaveMarker() {
-    waveMarker = null;
-    updateMarkerUI();
-    renderSegments();
-    setStorageBanner('', '◆ Marker removed.');
-    autoSave(false);
-    drawWave();
-  }
-
-  function syncMarkerRevealWithSeg(seg) {
-    if (!waveMarker || !seg) return;
-    if (isSegCoveringMarker(seg) && !waveMarker.revealed) {
-      waveMarker.revealed = true;
-      setStorageBanner('granted', `◆ Marker appeared at ${fmtTime(waveMarker.time)}!`);
-    }
-    updateMarkerUI();
-  }
-
-  function splitAtCursor() {
-    if (!sourceBuffer) {
-      setStorageBanner('error', 'Load an MP3 file first before splitting.');
-      return;
-    }
-    const pos = getLivePos();
-    let idx = segments.findIndex(s => s.id === selectedSegId && pos > s.start + 0.02 && pos < s.end - 0.02);
-    if (idx === -1) {
-      idx = segments.findIndex(s => pos > s.start + 0.02 && pos < s.end - 0.02);
-    }
-    if (idx === -1) {
-      setStorageBanner('error', `Scroll timeline inside a clip range (${fmtTime(pos)}) before pressing Split Here.`);
-      return;
-    }
-
-    const target = segments[idx];
-    const baseLayer = target.layer || 0;
-    const nextLayer = (baseLayer + 1) % NUM_LAYERS;
-
-    const partA = {
-      ...target,
-      id: uid(),
-      name: `Extracted audio ${segments.length + 1}`,
-      end: pos,
-      layer: baseLayer
-    };
-    const partB = {
-      ...target,
-      id: uid(),
-      name: `Extracted audio ${segments.length + 2}`,
-      start: pos,
-      layer: nextLayer
-    };
-
-    segments.splice(idx, 1, partA, partB);
-    selectedSegId = partB.id;
-    updateSelectedBadge();
-    syncMarkerRevealWithSeg(partA);
-    syncMarkerRevealWithSeg(partB);
-    setStorageBanner('granted', `Split at ${fmtTime(pos)}. Drag clip across layers or drag tail to ◆ mark area.`);
-    autoSave(false);
-    renderSegments();
-    updateReadouts();
-    drawWave();
-  }
-
-  function setClipLayer(seg, newLayer) {
-    const clamped = Math.max(0, Math.min(NUM_LAYERS - 1, newLayer));
-    if (seg.layer === clamped) return;
-    seg.layer = clamped;
-    syncMarkerRevealWithSeg(seg);
-    updateSelectedBadge();
-    autoSave(false);
-    renderSegments();
-    drawWave();
-  }
-
-  function mergeWithNext(index) {
-    if (index >= segments.length - 1) return;
-    const a = segments[index];
-    const b = segments[index + 1];
-    const merged = {
-      id: uid(),
-      name: `${a.name}`,
-      start: Math.min(a.start, b.start),
-      end: Math.max(a.end, b.end),
-      layer: a.layer || 0,
-      gain: a.gain,
-      fadeIn: a.fadeIn,
-      fadeOut: b.fadeOut
-    };
-    segments.splice(index, 2, merged);
-    selectedSegId = merged.id;
-    updateSelectedBadge();
-    autoSave(false);
-    renderSegments();
-    updateReadouts();
-    drawWave();
-  }
-
-  function deleteSegment(index) {
-    if (segments.length <= 1) return;
-    const removed = segments[index];
-    segments.splice(index, 1);
-    if (selectedSegId === removed.id) selectedSegId = segments[0]?.id || null;
-    updateSelectedBadge();
-    autoSave(false);
-    renderSegments();
-    updateReadouts();
-    drawWave();
-  }
-
-  function renderSegments() {
-    segList.innerHTML = '';
-    if (!sourceBuffer || segments.length === 0) {
-      segList.innerHTML = `<div style="text-align:center;color:var(--muted);padding:18px;font-size:0.82rem;">
-        Tap Allow & Browse or Browse MP3 to pick a file from local storage.
-      </div>`;
-      return;
-    }
-
-    segments.forEach((seg, i) => {
-      const layerNum = (seg.layer || 0) + 1;
-      const card = document.createElement('div');
-      card.className = 'seg-card' + (seg.id === selectedSegId ? ' selected' : '');
-      card.onclick = () => {
-        selectedSegId = seg.id;
-        updateSelectedBadge();
-        updateMarkerUI();
-        renderSegments();
-        drawWave();
-      };
-
-      const top = document.createElement('div');
-      top.className = 'seg-top';
-
-      const nameInput = document.createElement('input');
-      nameInput.className = 'seg-title-input';
-      nameInput.value = seg.name;
-      nameInput.onclick = (e) => e.stopPropagation();
-      nameInput.onchange = (e) => {
-        seg.name = e.target.value.trim() || `Clip ${i + 1}`;
-        updateSelectedBadge();
-        autoSave(false);
-        drawWave();
-      };
-
-      const playClipBtn = document.createElement('button');
-      playClipBtn.className = 'btn btn-sm ' + (activePlayingSegId === seg.id ? 'btn-warn' : 'btn-primary');
-      playClipBtn.textContent = activePlayingSegId === seg.id ? '■ Playing' : '▶ Clip';
-      playClipBtn.onclick = (e) => {
-        e.stopPropagation();
-        selectedSegId = seg.id;
-        updateSelectedBadge();
-        if (activePlayingSegId === seg.id) stopPlayback(true);
-        else playRange(seg.start, seg.end, seg);
-      };
-
-      top.append(nameInput, playClipBtn);
-
-      const timeInfo = document.createElement('div');
-      timeInfo.className = 'seg-time';
-      timeInfo.textContent = `Layer ${layerNum}  •  ${fmtTime(seg.start)} → ${fmtTime(seg.end)}  (Dur: ${(seg.end - seg.start).toFixed(2)}s)`;
-
-      card.append(top, timeInfo);
-
-      if (waveMarker && isSegCoveringMarker(seg)) {
-        const note = document.createElement('div');
-        note.className = 'seg-reached-note';
-        note.textContent = `◆ Marker at ${fmtTime(waveMarker.time)}`;
-        card.appendChild(note);
-      }
-
-      const controls = document.createElement('div');
-      controls.className = 'seg-controls';
-      controls.onclick = (e) => e.stopPropagation();
-
-      const volWrap = document.createElement('label');
-      const volVal = document.createElement('span');
-      volVal.textContent = `Vol: ${Math.round(seg.gain * 100)}%`;
-      const volSlider = document.createElement('input');
-      volSlider.type = 'range'; volSlider.min = 0; volSlider.max = 2; volSlider.step = 0.05; volSlider.value = seg.gain;
-      volSlider.oninput = () => {
-        seg.gain = parseFloat(volSlider.value);
-        volVal.textContent = `Vol: ${Math.round(seg.gain * 100)}%`;
-        autoSave(false);
-      };
-      volWrap.append(volVal, volSlider);
-
-      const fadeWrap = document.createElement('label');
-      const fadeVal = document.createElement('span');
-      fadeVal.textContent = `Fade In/Out: ${seg.fadeIn.toFixed(1)}s / ${seg.fadeOut.toFixed(1)}s`;
-      const fadeSlider = document.createElement('input');
-      fadeSlider.type = 'range'; fadeSlider.min = 0; fadeSlider.max = 3; fadeSlider.step = 0.1; fadeSlider.value = seg.fadeIn;
-      fadeSlider.oninput = () => {
-        const v = parseFloat(fadeSlider.value);
-        seg.fadeIn = v; seg.fadeOut = v;
-        fadeVal.textContent = `Fade In/Out: ${seg.fadeIn.toFixed(1)}s / ${seg.fadeOut.toFixed(1)}s`;
-        autoSave(false);
-      };
-      fadeWrap.append(fadeVal, fadeSlider);
-
-      const exportOneBtn = document.createElement('button');
-      exportOneBtn.className = 'btn btn-sm btn-blue';
-      exportOneBtn.textContent = '⬇ WAV';
-      exportOneBtn.onclick = () => exportSegmentWav(seg);
-
-      controls.append(volWrap, fadeWrap, exportOneBtn);
-
-      const actions = document.createElement('div');
-      actions.className = 'seg-actions';
-      actions.onclick = (e) => e.stopPropagation();
-
-      [0, 1, 2].forEach((lIdx) => {
-        const lBtn = document.createElement('button');
-        lBtn.className = 'btn btn-sm ' + (seg.layer === lIdx ? 'btn-primary' : '');
-        lBtn.textContent = `L${lIdx + 1}`;
-        lBtn.onclick = () => setClipLayer(seg, lIdx);
-        actions.appendChild(lBtn);
-      });
-
-      const mergeBtn = document.createElement('button');
-      mergeBtn.className = 'btn btn-sm';
-      mergeBtn.textContent = 'Merge Next';
-      mergeBtn.disabled = i >= segments.length - 1;
-      mergeBtn.onclick = () => mergeWithNext(i);
-
-      const delBtn = document.createElement('button');
-      delBtn.className = 'btn btn-sm btn-danger';
-      delBtn.textContent = '✕';
-      delBtn.onclick = () => deleteSegment(i);
-
-      actions.append(mergeBtn, delBtn);
-      card.append(controls, actions);
-      segList.appendChild(card);
-    });
-  }
-
-  function exportSegmentWav(seg) {
-    if (!sourceBuffer) return;
-    const sr = sourceBuffer.sampleRate;
-    const startSample = Math.max(0, Math.floor(seg.start * sr));
-    const endSample = Math.min(sourceBuffer.length, Math.floor(seg.end * sr));
-    const length = Math.max(1, endSample - startSample);
-    const numChannels = sourceBuffer.numberOfChannels;
-
-    const interleaved = new Float32Array(length * numChannels);
-    const fadeInSamples = Math.floor(seg.fadeIn * sr);
-    const fadeOutSamples = Math.floor(seg.fadeOut * sr);
-
-    for (let ch = 0; ch < numChannels; ch++) {
-      const chanData = sourceBuffer.getChannelData(ch);
-      for (let i = 0; i < length; i++) {
-        let env = seg.gain;
-        if (fadeInSamples > 0 && i < fadeInSamples) env *= (i / fadeInSamples);
-        if (fadeOutSamples > 0 && i > length - fadeOutSamples) env *= Math.max(0, (length - i) / fadeOutSamples);
-        interleaved[i * numChannels + ch] = Math.max(-1, Math.min(1, chanData[startSample + i] * env));
-      }
-    }
-
-    const wavBlob = encodeWav(interleaved, numChannels, sr);
-    const safeName = seg.name.replace(/[^a-zA-Z0-9_-]/g, '_');
-    downloadBlob(wavBlob, `${safeName}.wav`);
-  }
-
-  function encodeWav(samples, numChannels, sampleRate) {
-    const buffer = new ArrayBuffer(44 + samples.length * 2);
-    const view = new DataView(buffer);
-    const writeStr = (offset, str) => {
-      for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
-    };
-    writeStr(0, 'RIFF');
-    view.setUint32(4, 36 + samples.length * 2, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, numChannels, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * numChannels * 2, true);
-    view.setUint16(32, numChannels * 2, true);
-    view.setUint16(34, 16, true);
-    writeStr(36, 'data');
-    view.setUint32(40, samples.length * 2, true);
-    let offset = 44;
-    for (let i = 0; i < samples.length; i++, offset += 2) {
-      const s = Math.max(-1, Math.min(1, samples[i]));
-      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-    }
-    return new Blob([buffer], { type: 'audio/wav' });
-  }
-
-  function downloadBlob(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  exportProjectBtn.onclick = () => {
-    const payload = JSON.stringify({
-      app: 'MP3 Splitter & Editor by paulm',[span_3](start_span)[span_3](end_span)
-      fileName: currentFileName,
-      segments,
-      waveMarker
-    }, null, 2);
-    downloadBlob(new Blob([payload], { type: 'application/json' }), `${currentFileName}_project.json`);
-  };
-
-  importProjectInput.onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const text = await file.text();
-    const data = JSON.parse(text);
-    if (Array.isArray(data.segments)) {
-      segments = data.segments.map(s => ({ ...s, layer: typeof s.layer === 'number' ? s.layer : 0 }));
-      waveMarker = data.waveMarker && typeof data.waveMarker.time === 'number'
-        ? { time: data.waveMarker.time, revealed: !!data.waveMarker.revealed }
-        : null;
-      if (data.fileName) { currentFileName = data.fileName; fileNameEl.textContent = currentFileName; }
-      selectedSegId = segments[0]?.id || null;
-      updateMarkerUI();
-      updateSelectedBadge();
-      autoSave(false);
-      renderSegments();
-      updateReadouts();
-      drawWave();
-    }
-  };
-
-  exportAllBtn.onclick = () => {
-    segments.forEach((seg, idx) => setTimeout(() => exportSegmentWav(seg), idx * 250));
-  };
-
-  function getWaveMetrics(cssWidth) {
-    const totalDur = sourceBuffer ? sourceBuffer.duration : 1;
-    const pos = getLivePos();
-    const visibleDur = Math.max(0.4, totalDur / zoom);
-    const secPerPx = visibleDur / Math.max(1, cssWidth);
-    const centerCssX = cssWidth * 0.5;
-    const viewStart = pos - centerCssX * secPerPx;
-    const viewEnd = pos + (cssWidth - centerCssX) * secPerPx;
-    return { totalDur, pos, visibleDur, secPerPx, centerCssX, viewStart, viewEnd };
-  }
-
-  // Draws diamond (◆) at exact marker time position
-  function drawDiamondAt(mx, centerY, dpr, active) {
-    const r = (active ? 8 : 6.5) * dpr;
-    wctx.save();
-    wctx.fillStyle = active ? '#ffffff' : 'rgba(255, 255, 255, 0.45)';
-    wctx.strokeStyle = active ? '#00e676' : '#e879f9';
-    wctx.lineWidth = 2 * dpr;
-    wctx.beginPath();
-    wctx.moveTo(mx, centerY - r);
-    wctx.lineTo(mx + r, centerY);
-    wctx.lineTo(mx, centerY + r);
-    wctx.lineTo(mx - r, centerY);
-    wctx.closePath();
-    wctx.fill();
-    wctx.stroke();
-    wctx.restore();
-  }
-
-  // Clean, pixel-aligned waveform rendered ONLY inside each clip block
-  function drawClipWaveBars(chan, sr, segStart, segEnd, xStartPx, xEndPx, laneTop, laneHeight, dpr, barColor) {
-    const stepPx = Math.max(2, Math.round(3 * dpr));
-    const barW = Math.max(1.5 * dpr, stepPx - 1 * dpr);
-    const midY = laneTop + laneHeight * 0.54;
-    const maxAmp = Math.max(4 * dpr, (laneHeight - 16 * dpr) * 0.44);
-
-    const startLoop = Math.max(0, Math.floor(xStartPx / stepPx) * stepPx);
-    const endLoop = Math.min(Math.ceil(xEndPx), Math.ceil(xStartPx + (xEndPx - xStartPx)));
-
-    wctx.fillStyle = barColor;
-    for (let px = startLoop; px < endLoop; px += stepPx) {
-      const t0 = segStart + ((px - xStartPx) / Math.max(1, xEndPx - xStartPx)) * (segEnd - segStart);
-      const t1 = Math.min(segEnd, t0 + ((segEnd - segStart) / Math.max(1, (xEndPx - xStartPx) / stepPx)));
-      const s0 = Math.max(0, Math.floor(t0 * sr));
-      const s1 = Math.min(chan.length, Math.ceil(t1 * sr));
-      if (s1 <= s0) continue;
-
-      let peak = 0;
-      const stride = Math.max(1, Math.floor((s1 - s0) / 8));
-      for (let j = s0; j < s1; j += stride) {
-        const mag = Math.abs(chan[j]);
-        if (mag > peak) peak = mag;
-      }
-      const bh = Math.max(2 * dpr, Math.min(maxAmp * 2, peak * maxAmp * 2));
-      const by = Math.round(midY - bh * 0.5);
-      wctx.fillRect(Math.round(px), by, Math.round(barW), Math.round(bh));
-    }
-  }
-
-  function drawWave() {
-    const dpr = window.devicePixelRatio || 1;
-    const rect = waveCanvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-    if (waveCanvas.width !== rect.width * dpr || waveCanvas.height !== rect.height * dpr) {
-      waveCanvas.width = rect.width * dpr;
-      waveCanvas.height = rect.height * dpr;
-    }
-    const w = waveCanvas.width;
-    const h = waveCanvas.height;
-    const centerX = Math.round(w * 0.5);
-    const rulerH = Math.round(RULER_H_CSS * dpr);
-    const trackAreaH = h - rulerH;
-    const layerH = trackAreaH / NUM_LAYERS;
-
-    wctx.clearRect(0, 0, w, h);
-
-    // 1. Timeline Ruler at Top
-    wctx.fillStyle = '#0e131b';
-    wctx.fillRect(0, 0, w, rulerH);
-    wctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    wctx.lineWidth = 1 * dpr;
-    wctx.beginPath(); wctx.moveTo(0, rulerH); wctx.lineTo(w, rulerH); wctx.stroke();
-
-    const { totalDur, viewStart, viewEnd, secPerPx } = getWaveMetrics(rect.width);
-
-    if (sourceBuffer) {
-      const tickStepSec = zoom >= 12 ? 0.5 : (zoom >= 4 ? 1 : 2);
-      const firstTick = Math.floor(viewStart / tickStepSec) * tickStepSec;
-      wctx.fillStyle = '#8b95a5';
-      wctx.font = `600 ${9.5 * dpr}px monospace`;
-      for (let t = firstTick; t <= viewEnd; t += tickStepSec) {
-        if (t < 0 || t > totalDur + tickStepSec) continue;
-        const tx = Math.round(((t - viewStart) / secPerPx) * dpr);
-        wctx.strokeStyle = 'rgba(255,255,255,0.18)';
-        wctx.beginPath(); wctx.moveTo(tx, rulerH - 6 * dpr); wctx.lineTo(tx, rulerH); wctx.stroke();
-        const mm = String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0');
-        const ss = String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0');
-        wctx.fillText(`${mm}:${ss}`, tx + 3 * dpr, rulerH - 8 * dpr);
-      }
-    }
-
-    // 2. Clean Layer Lanes (No background full-track wave clutter)
-    for (let l = 0; l < NUM_LAYERS; l++) {
-      const yTop = Math.round(rulerH + l * layerH);
-      wctx.strokeStyle = 'rgba(255,255,255,0.06)';
-      wctx.lineWidth = 1 * dpr;
-      wctx.beginPath(); wctx.moveTo(0, yTop); wctx.lineTo(w, yTop); wctx.stroke();
-
-      wctx.fillStyle = 'rgba(255,255,255,0.22)';
-      wctx.font = `bold ${9 * dpr}px sans-serif`;
-      wctx.fillText(`L${l + 1}`, 6 * dpr, yTop + 12 * dpr);
-    }
-
-    if (!sourceBuffer) {
-      wctx.strokeStyle = '#ffffff';
-      wctx.lineWidth = 2 * dpr;
-      wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
-      return;
-    }
-
-    const chan = sourceBuffer.getChannelData(0);
-    const sr = sourceBuffer.sampleRate;
-
-    // 3. Draw Clip Blocks (Waveform only inside clip; wrapped when selected)
-    segments.forEach((seg) => {
-      const layerIdx = seg.layer || 0;
-      const laneTop = Math.round(rulerH + layerIdx * layerH + 4 * dpr);
-      const laneHeight = Math.round(layerH - 8 * dpr);
-      const rawX1 = ((seg.start - viewStart) / secPerPx) * dpr;
-      const rawX2 = ((seg.end - viewStart) / secPerPx) * dpr;
-      const x1 = Math.max(0, rawX1);
-      const x2 = Math.min(w, rawX2);
-      if (x2 <= x1) return;
-
-      const isSel = seg.id === selectedSegId;
-      wctx.fillStyle = isSel ? '#155e75' : '#0f3b4c';
-      wctx.fillRect(x1, laneTop, x2 - x1, laneHeight);
-
-      // Clean pixel-aligned waveform inside clip
-      drawClipWaveBars(
-        chan, sr,
-        Math.max(seg.start, viewStart + (x1 / dpr) * secPerPx),
-        Math.min(seg.end, viewStart + (x2 / dpr) * secPerPx),
-        x1, x2, laneTop, laneHeight, dpr,
-        isSel ? '#67e8f9' : '#38bdf8'
-      );
-
-      // Clip title label at top-left of clip
-      wctx.fillStyle = isSel ? '#ffffff' : 'rgba(243,246,250,0.85)';
-      wctx.font = `bold ${9.5 * dpr}px sans-serif`;
-      wctx.fillText(seg.name, x1 + 6 * dpr, laneTop + 11 * dpr);
-
-      // Selection wrap frame [ ... ] when selected
-      if (isSel) {
-        wctx.strokeStyle = '#ffffff';
-        wctx.lineWidth = 2 * dpr;
-        wctx.strokeRect(x1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, x2 - x1 - 2 * dpr), laneHeight - 2 * dpr);
-
-        const capW = Math.round(10 * dpr);
-        wctx.fillStyle = '#ffffff';
-        // Left & Right wrap handles
-        wctx.fillRect(x1, laneTop, capW, laneHeight);
-        wctx.fillRect(x2 - capW, laneTop, capW, laneHeight);
-
-        // Grip ticks inside white wrap bars
-        wctx.fillStyle = '#080b10';
-        const gripY = Math.round(laneTop + laneHeight * 0.5 - 6 * dpr);
-        wctx.fillRect(x1 + Math.round(4 * dpr), gripY, Math.round(2 * dpr), Math.round(12 * dpr));
-        wctx.fillRect(x2 - Math.round(6 * dpr), gripY, Math.round(2 * dpr), Math.round(12 * dpr));
-      }
-    });
-
-    // 4. Diamond Marker at exact marker spot when revealed or covered by clip/tail
-    if (waveMarker && waveMarker.time >= viewStart && waveMarker.time <= viewEnd) {
-      const mx = ((waveMarker.time - viewStart) / secPerPx) * dpr;
-      const active = shouldDiamondAppear();
-      const segAtMark = segments.find(s => isSegCoveringMarker(s));
-      const markLayer = segAtMark ? (segAtMark.layer || 0) : 1;
-      const markY = rulerH + markLayer * layerH + layerH * 0.5;
-      drawDiamondAt(mx, markY, dpr, active);
-    }
-
-    // 5. Fixed Center Playhead Line (CapCut style white center bar)
-    wctx.strokeStyle = '#ffffff';
-    wctx.lineWidth = 2 * dpr;
-    wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
-  }
-
-  function hitTestTailHandle(cssX, cssY, rect) {
-    if (!sourceBuffer) return null;
-    if (cssY < RULER_H_CSS) return null;
-    const { secPerPx, viewStart } = getWaveMetrics(rect.width);
-    const trackH = rect.height - RULER_H_CSS;
-    const layerH = trackH / NUM_LAYERS;
-    const hitRadius = 18;
-
-    for (let i = segments.length - 1; i >= 0; i--) {
-      const seg = segments[i];
-      const layerIdx = seg.layer || 0;
-      const laneTop = RULER_H_CSS + layerIdx * layerH;
-      const laneBot = laneTop + layerH;
-      const endX = (seg.end - viewStart) / secPerPx;
-      if (Math.abs(cssX - endX) <= hitRadius && cssY >= laneTop && cssY <= laneBot) {
-        return seg;
-      }
-    }
-    return null;
-  }
-
-  function hitTestClipInLayer(cssX, cssY, rect) {
-    if (!sourceBuffer) return null;
-    if (cssY < RULER_H_CSS) return null;
-    const { secPerPx, viewStart } = getWaveMetrics(rect.width);
-    const t = viewStart + cssX * secPerPx;
-    const trackH = rect.height - RULER_H_CSS;
-    const layerIdx = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor(((cssY - RULER_H_CSS) / trackH) * NUM_LAYERS)));
-    return segments.find(s => (s.layer || 0) === layerIdx && t >= s.start && t <= s.end) || null;
-  }
-
-  function startWaveInteraction(clientX, clientY) {
-    if (!sourceBuffer) return;
-    const rect = waveCanvas.getBoundingClientRect();
-    const cssX = clientX - rect.left;
-    const cssY = clientY - rect.top;
-
-    const tailSeg = hitTestTailHandle(cssX, cssY, rect);
-    if (tailSeg) {
-      wasPlayingBeforeDrag = isPlaying;
-      if (isPlaying) stopPlayback(true);
-      dragMode = 'seg-end';
-      dragSegId = tailSeg.id;
-      selectedSegId = tailSeg.id;
-      dragStartX = clientX;
-      dragStartTimeVal = tailSeg.end;
-      waveBox.classList.add('dragging');
-      updateSelectedBadge();
-      updateMarkerUI();
-      renderSegments();
-      drawWave();
-      return;
-    }
-
-    const hitClip = hitTestClipInLayer(cssX, cssY, rect);
-    if (hitClip) {
-      selectedSegId = hitClip.id;
-      updateSelectedBadge();
-      updateMarkerUI();
-      renderSegments();
-      dragMode = 'clip-layer';
-      dragSegId = hitClip.id;
-    } else {
-      dragMode = 'wave';
-      dragSegId = null;
-    }
-
-    wasPlayingBeforeDrag = isPlaying;
-    if (isPlaying) stopPlayback(true);
-    dragStartX = clientX;
-    dragStartCursorPos = cursorPos;
-    waveBox.classList.add('dragging');
-    drawWave();
-  }
-
-  function moveWaveInteraction(clientX, clientY) {
-    if (!dragMode || !sourceBuffer) return;
-    const rect = waveCanvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-
-    const dx = clientX - dragStartX;
-    const { totalDur, secPerPx } = getWaveMetrics(rect.width);
-
-    if (dragMode === 'seg-end') {
-      const seg = segments.find(s => s.id === dragSegId);
-      if (!seg) return;
-      const newEnd = Math.max(seg.start + 0.05, Math.min(totalDur, dragStartTimeVal + dx * secPerPx));
-      seg.end = newEnd;
-      syncMarkerRevealWithSeg(seg);
-      renderSegments();
-      drawWave();
-    } else if (dragMode === 'clip-layer') {
-      const seg = segments.find(s => s.id === dragSegId);
-      if (seg && typeof clientY === 'number') {
-        const cssY = clientY - rect.top;
-        const trackH = Math.max(1, rect.height - RULER_H_CSS);
-        const targetLayer = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor(((cssY - RULER_H_CSS) / trackH) * NUM_LAYERS)));
-        if (seg.layer !== targetLayer) {
-          seg.layer = targetLayer;
-          syncMarkerRevealWithSeg(seg);
-          updateSelectedBadge();
-          renderSegments();
-        }
-      }
-      cursorPos = Math.max(0, Math.min(totalDur, dragStartCursorPos - dx * secPerPx));
-      updateReadouts();
-      drawWave();
-    } else if (dragMode === 'wave') {
-      cursorPos = Math.max(0, Math.min(totalDur, dragStartCursorPos - dx * secPerPx));
-      updateReadouts();
-      drawWave();
-    }
-  }
-
-  function endWaveInteraction() {
-    if (!dragMode || !sourceBuffer) return;
-    const prevMode = dragMode;
-    dragMode = null;
-    dragSegId = null;
-    waveBox.classList.remove('dragging');
-    updateReadouts();
-    updateMarkerUI();
-    renderSegments();
-    drawWave();
-    autoSave(false);
-
-    if (prevMode === 'wave' && wasPlayingBeforeDrag) {
-      playRange(cursorPos, sourceBuffer.duration);
-    }
-    wasPlayingBeforeDrag = false;
-  }
-
-  waveCanvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length > 0) {
-      e.preventDefault();
-      startWaveInteraction(e.touches[0].clientX, e.touches[0].clientY);
-    }
-  }, { passive: false });
-
-  waveCanvas.addEventListener('touchmove', (e) => {
-    if (dragMode && e.touches.length > 0) {
-      e.preventDefault();
-      moveWaveInteraction(e.touches[0].clientX, e.touches[0].clientY);
-    }
-  }, { passive: false });
-
-  waveCanvas.addEventListener('touchend', () => {
-    if (dragMode) endWaveInteraction();
-  });
-
-  waveCanvas.addEventListener('mousedown', (e) => {
-    if (e.button !== 0) return;
-    startWaveInteraction(e.clientX, e.clientY);
-  });
-
-  window.addEventListener('mousemove', (e) => {
-    if (dragMode) moveWaveInteraction(e.clientX, e.clientY);
-  });
-
-  window.addEventListener('mouseup', () => {
-    if (dragMode) endWaveInteraction();
-  });
-
-  mp3Input.addEventListener('change', async (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    setStorageBanner('granted', 'Local audio storage access granted.');
-    await loadAudioFileObject(file);
-  });
-
-  markerStatusPill.onclick = () => {
-    if (!sourceBuffer || !waveMarker) return;
-    if (isPlaying) stopPlayback(false);
-    cursorPos = waveMarker.time;
-    updateReadouts();
-    drawWave();
-    autoSave(false);
-  };
-
-  markerBtn.onclick = setOrReplaceWaveMarker;
-  removeMarkerBtn.onclick = removeWaveMarker;
-  playBtn.onclick = () => { if (sourceBuffer) playRange(cursorPos, sourceBuffer.duration); };
-  pauseBtn.onclick = () => stopPlayback(true);
-  splitBtn.onclick = splitAtCursor;
-
-  zoomBtn.onclick = () => {
-    const levels = [1, 4, 12, 25];
-    zoom = levels[(levels.indexOf(zoom) + 1) % levels.length];
-    zoomBtn.textContent = `Zoom: ${zoom}x`;
-    drawWave();
-  };
-
-  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
   function fmtTime(sec) {
     if (!isFinite(sec) || sec < 0) sec = 0;
@@ -1281,20 +254,859 @@
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
   }
 
-  function updateReadouts() {
-    const pos = getLivePos();
-    const dur = sourceBuffer ? sourceBuffer.duration : 0;
-    timeReadout.textContent = `${fmtTime(pos)} / ${fmtTime(dur)}`;
-    segCountReadout.textContent = `${segments.length} ${segments.length === 1 ? 'Clip' : 'Clips'}`;
+  // =========================================================================
+  // MODULE 1: MP3 LOADER & AUDIO ENGINE (Isolated from Marker & Timeline UI)
+  // =========================================================================
+  const AudioMod = {
+    getCtx() {
+      if (!state.audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new Ctx();
+      }
+      if (state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume().catch(() => {});
+      }
+      return state.audioCtx;
+    },
+
+    openPicker() {
+      mp3Input.value = '';
+      mp3Input.click();
+    },
+
+    async loadFile(file) {
+      if (!file) return;
+      this.stop(false);
+      state.fileName = file.name || 'Extracted audio';
+      fileNameEl.textContent = 'Reading ' + state.fileName + '...';
+      notify('', 'Reading MP3 file...');
+
+      try {
+        const buf = await file.arrayBuffer();
+        if (!buf || buf.byteLength === 0) throw new Error('Empty file');
+        state.rawArrayBuffer = buf;
+        await this.decode(buf.slice(0), true);
+        notify('ok', 'Loaded: ' + state.fileName);
+        StorageMod.save(true);
+      } catch (err) {
+        fileNameEl.textContent = 'Load failed';
+        notify('err', 'Could not load MP3: ' + (err.message || 'Unsupported audio format'));
+      }
+    },
+
+    async decode(buf, resetClips) {
+      const ctx = this.getCtx();
+      fileNameEl.textContent = 'Decoding MP3...';
+      state.sourceBuffer = await ctx.decodeAudioData(buf);
+      fileNameEl.textContent = state.fileName;
+      state.cursorPos = 0;
+
+      if (resetClips) {
+        state.segments = [{
+          id: uid(),
+          name: 'Extracted audio 1',
+          start: 0,
+          end: state.sourceBuffer.duration,
+          layer: 0,
+          gain: 1.0,
+          fadeIn: 0,
+          fadeOut: 0
+        }];
+        state.waveMarker = null;
+        state.selectedSegId = state.segments[0].id;
+      }
+
+      TimelineMod.refreshAll();
+      MarkerMod.refreshUI();
+    },
+
+    getPos() {
+      if (!state.sourceBuffer) return 0;
+      if (DragMod.mode === 'wave') return state.cursorPos;
+      if (!state.isPlaying || !state.audioCtx) return state.cursorPos;
+      return Math.min(state.sourceBuffer.duration, state.playStartPos + (state.audioCtx.currentTime - state.playStartCtx));
+    },
+
+    stop(updateCursor = true) {
+      if (state.activeSource) {
+        try { state.activeSource.stop(); } catch (_) {}
+        state.activeSource = null;
+      }
+      if (updateCursor && state.isPlaying && state.audioCtx) {
+        state.cursorPos = Math.min(
+          state.sourceBuffer ? state.sourceBuffer.duration : 0,
+          state.playStartPos + (state.audioCtx.currentTime - state.playStartCtx)
+        );
+      }
+      state.isPlaying = false;
+      state.activePlayingSegId = null;
+      TimelineMod.renderCards();
+    },
+
+    play(startSec, endSec, seg = null) {
+      if (!state.sourceBuffer) return;
+      this.stop(false);
+      const ctx = this.getCtx();
+      const s0 = Math.max(0, Math.min(state.sourceBuffer.duration - 0.01, startSec));
+      const s1 = Math.max(s0 + 0.01, Math.min(state.sourceBuffer.duration, endSec || state.sourceBuffer.duration));
+      const dur = s1 - s0;
+
+      const src = ctx.createBufferSource();
+      src.buffer = state.sourceBuffer;
+
+      const gain = ctx.createGain();
+      const now = ctx.currentTime;
+      const baseGain = seg ? seg.gain : 1.0;
+      const fIn = seg ? Math.min(seg.fadeIn, dur * 0.45) : 0;
+      const fOut = seg ? Math.min(seg.fadeOut, dur * 0.45) : 0;
+
+      if (fIn > 0) {
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(baseGain, now + fIn);
+      } else {
+        gain.gain.setValueAtTime(baseGain, now);
+      }
+      if (fOut > 0 && dur > fOut) {
+        gain.gain.setValueAtTime(baseGain, now + dur - fOut);
+        gain.gain.linearRampToValueAtTime(0.0001, now + dur);
+      }
+
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now, s0, dur);
+
+      state.activeSource = src;
+      state.isPlaying = true;
+      state.playStartCtx = now;
+      state.playStartPos = s0;
+      state.activePlayingSegId = seg ? seg.id : null;
+
+      src.onended = () => {
+        if (state.activeSource === src) {
+          state.cursorPos = s1;
+          state.isPlaying = false;
+          state.activePlayingSegId = null;
+          TimelineMod.refreshAll();
+        }
+      };
+      TimelineMod.renderCards();
+    }
+  };
+
+  // =========================================================================
+  // MODULE 2: MARKER LOGIC (Independent state & reveal check)
+  // =========================================================================
+  const MarkerMod = {
+    isCoveredBySeg(seg) {
+      if (!state.waveMarker || !seg) return false;
+      const tol = 0.04;
+      return state.waveMarker.time >= seg.start - tol && state.waveMarker.time <= seg.end + tol;
+    },
+
+    shouldAppear() {
+      if (!state.waveMarker) return false;
+      return state.waveMarker.revealed || state.segments.some(s => this.isCoveredBySeg(s));
+    },
+
+    setOrReplace() {
+      if (!state.sourceBuffer) return;
+      const pos = AudioMod.getPos();
+      const existed = !!state.waveMarker;
+      const covered = state.segments.some(s => pos >= s.start - 0.04 && pos <= s.end + 0.04);
+      state.waveMarker = { time: pos, revealed: covered };
+      this.refreshUI();
+      TimelineMod.renderCards();
+      TimelineMod.draw();
+      StorageMod.save(false);
+      notify('ok', existed ? `◆ Marker replaced @ ${fmtTime(pos)}` : `◆ Marker set @ ${fmtTime(pos)}`);
+    },
+
+    remove() {
+      state.waveMarker = null;
+      this.refreshUI();
+      TimelineMod.renderCards();
+      TimelineMod.draw();
+      StorageMod.save(false);
+      notify('', '◆ Marker removed');
+    },
+
+    syncWithSeg(seg) {
+      if (!state.waveMarker || !seg) return;
+      if (this.isCoveredBySeg(seg)) {
+        state.waveMarker.revealed = true;
+      }
+      this.refreshUI();
+    },
+
+    refreshUI() {
+      if (!state.waveMarker) {
+        markerStatusPill.textContent = '◆ MARKER: NONE';
+        markerStatusPill.className = 'marker-pill';
+        markerBtn.textContent = '◆ Marker';
+        removeMarkerBtn.style.display = 'none';
+      } else {
+        const appeared = this.shouldAppear();
+        markerStatusPill.textContent = `◆ MARK @ ${fmtTime(state.waveMarker.time)}${appeared ? ' • VISIBLE' : ''}`;
+        markerStatusPill.className = 'marker-pill' + (appeared ? ' appeared' : '');
+        markerBtn.textContent = '◆ Replace';
+        removeMarkerBtn.style.display = 'inline-block';
+      }
+    }
+  };
+
+  // =========================================================================
+  // MODULE 3: TIMELINE, CLIPS & WAVE RENDERER
+  // =========================================================================
+  const TimelineMod = {
+    getMetrics(cssW) {
+      const totalDur = state.sourceBuffer ? state.sourceBuffer.duration : 1;
+      const pos = AudioMod.getPos();
+      const visDur = Math.max(0.4, totalDur / state.zoom);
+      const secPerPx = visDur / Math.max(1, cssW);
+      const centerCssX = cssW * 0.5;
+      const viewStart = pos - centerCssX * secPerPx;
+      const viewEnd = pos + (cssW - centerCssX) * secPerPx;
+      return { totalDur, pos, secPerPx, viewStart, viewEnd };
+    },
+
+    splitAtCenter() {
+      if (!state.sourceBuffer) {
+        notify('err', 'Load an MP3 file first.');
+        return;
+      }
+      const pos = AudioMod.getPos();
+      let idx = state.segments.findIndex(s => s.id === state.selectedSegId && pos > s.start + 0.02 && pos < s.end - 0.02);
+      if (idx === -1) idx = state.segments.findIndex(s => pos > s.start + 0.02 && pos < s.end - 0.02);
+      if (idx === -1) {
+        notify('err', `Scroll inside a clip (${fmtTime(pos)}) before splitting.`);
+        return;
+      }
+
+      const target = state.segments[idx];
+      const baseLayer = target.layer || 0;
+      const nextLayer = (baseLayer + 1) % NUM_LAYERS;
+
+      const a = { ...target, id: uid(), name: `Extracted audio ${state.segments.length + 1}`, end: pos, layer: baseLayer };
+      const b = { ...target, id: uid(), name: `Extracted audio ${state.segments.length + 2}`, start: pos, layer: nextLayer };
+
+      state.segments.splice(idx, 1, a, b);
+      state.selectedSegId = b.id;
+      MarkerMod.syncWithSeg(a);
+      MarkerMod.syncWithSeg(b);
+      this.refreshAll();
+      StorageMod.save(false);
+    },
+
+    setLayer(seg, layerIdx) {
+      seg.layer = Math.max(0, Math.min(NUM_LAYERS - 1, layerIdx));
+      MarkerMod.syncWithSeg(seg);
+      this.refreshAll();
+      StorageMod.save(false);
+    },
+
+    mergeNext(idx) {
+      if (idx >= state.segments.length - 1) return;
+      const a = state.segments[idx];
+      const b = state.segments[idx + 1];
+      const merged = {
+        id: uid(), name: a.name,
+        start: Math.min(a.start, b.start), end: Math.max(a.end, b.end),
+        layer: a.layer || 0, gain: a.gain, fadeIn: a.fadeIn, fadeOut: b.fadeOut
+      };
+      state.segments.splice(idx, 2, merged);
+      state.selectedSegId = merged.id;
+      this.refreshAll();
+      StorageMod.save(false);
+    },
+
+    deleteSeg(idx) {
+      if (state.segments.length <= 1) return;
+      const removed = state.segments[idx];
+      state.segments.splice(idx, 1);
+      if (state.selectedSegId === removed.id) state.selectedSegId = state.segments[0]?.id || null;
+      this.refreshAll();
+      StorageMod.save(false);
+    },
+
+    updateReadouts() {
+      const sel = state.segments.find(s => s.id === state.selectedSegId);
+      selectedClipBadge.textContent = sel ? `Selected: ${sel.name} [L${(sel.layer || 0) + 1}]` : 'Selected: None';
+      timeReadout.textContent = `${fmtTime(AudioMod.getPos())} / ${fmtTime(state.sourceBuffer ? state.sourceBuffer.duration : 0)}`;
+      segCountReadout.textContent = `${state.segments.length} ${state.segments.length === 1 ? 'Clip' : 'Clips'}`;
+    },
+
+    drawClipWave(chan, sr, s0Sec, s1Sec, x0, x1, laneTop, laneH, dpr, color) {
+      const step = Math.max(2, Math.round(3 * dpr));
+      const bw = Math.max(1.5 * dpr, step - 1 * dpr);
+      const midY = laneTop + laneH * 0.54;
+      const maxAmp = Math.max(4 * dpr, (laneH - 16 * dpr) * 0.44);
+      const spanW = Math.max(1, x1 - x0);
+      const spanT = Math.max(0.001, s1Sec - s0Sec);
+
+      wctx.fillStyle = color;
+      for (let px = Math.floor(x0 / step) * step; px < Math.ceil(x1); px += step) {
+        const tA = s0Sec + ((px - x0) / spanW) * spanT;
+        const tB = Math.min(s1Sec, tA + (step / spanW) * spanT);
+        const i0 = Math.max(0, Math.floor(tA * sr));
+        const i1 = Math.min(chan.length, Math.ceil(tB * sr));
+        if (i1 <= i0) continue;
+
+        let peak = 0;
+        const stride = Math.max(1, Math.floor((i1 - i0) / 8));
+        for (let j = i0; j < i1; j += stride) {
+          const v = Math.abs(chan[j]);
+          if (v > peak) peak = v;
+        }
+        const bh = Math.max(2 * dpr, Math.min(maxAmp * 2, peak * maxAmp * 2));
+        wctx.fillRect(Math.round(px), Math.round(midY - bh * 0.5), Math.round(bw), Math.round(bh));
+      }
+    },
+
+    drawDiamond(mx, cy, dpr, active) {
+      const r = (active ? 8 : 6.5) * dpr;
+      wctx.save();
+      wctx.fillStyle = active ? '#ffffff' : 'rgba(255, 255, 255, 0.45)';
+      wctx.strokeStyle = active ? '#00e676' : '#e879f9';
+      wctx.lineWidth = 2 * dpr;
+      wctx.beginPath();
+      wctx.moveTo(mx, cy - r);
+      wctx.lineTo(mx + r, cy);
+      wctx.lineTo(mx, cy + r);
+      wctx.lineTo(mx - r, cy);
+      wctx.closePath();
+      wctx.fill();
+      wctx.stroke();
+      wctx.restore();
+    },
+
+    draw() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = waveCanvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      if (waveCanvas.width !== rect.width * dpr || waveCanvas.height !== rect.height * dpr) {
+        waveCanvas.width = rect.width * dpr;
+        waveCanvas.height = rect.height * dpr;
+      }
+
+      const w = waveCanvas.width;
+      const h = waveCanvas.height;
+      const centerX = Math.round(w * 0.5);
+      const rulerH = Math.round(RULER_H_CSS * dpr);
+      const layerH = (h - rulerH) / NUM_LAYERS;
+
+      wctx.clearRect(0, 0, w, h);
+
+      // Ruler
+      wctx.fillStyle = '#0e131b';
+      wctx.fillRect(0, 0, w, rulerH);
+      wctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      wctx.lineWidth = 1 * dpr;
+      wctx.beginPath(); wctx.moveTo(0, rulerH); wctx.lineTo(w, rulerH); wctx.stroke();
+
+      const { totalDur, viewStart, viewEnd, secPerPx } = this.getMetrics(rect.width);
+
+      if (state.sourceBuffer) {
+        const tickStep = state.zoom >= 12 ? 0.5 : (state.zoom >= 4 ? 1 : 2);
+        const firstT = Math.floor(viewStart / tickStep) * tickStep;
+        wctx.fillStyle = '#8b95a5';
+        wctx.font = `600 ${9.5 * dpr}px monospace`;
+        for (let t = firstT; t <= viewEnd; t += tickStep) {
+          if (t < 0 || t > totalDur + tickStep) continue;
+          const tx = Math.round(((t - viewStart) / secPerPx) * dpr);
+          wctx.strokeStyle = 'rgba(255,255,255,0.18)';
+          wctx.beginPath(); wctx.moveTo(tx, rulerH - 6 * dpr); wctx.lineTo(tx, rulerH); wctx.stroke();
+          const mm = String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0');
+          const ss = String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0');
+          wctx.fillText(`${mm}:${ss}`, tx + 3 * dpr, rulerH - 8 * dpr);
+        }
+      }
+
+      // Layer lanes
+      for (let l = 0; l < NUM_LAYERS; l++) {
+        const yTop = Math.round(rulerH + l * layerH);
+        wctx.strokeStyle = 'rgba(255,255,255,0.06)';
+        wctx.lineWidth = 1 * dpr;
+        wctx.beginPath(); wctx.moveTo(0, yTop); wctx.lineTo(w, yTop); wctx.stroke();
+        wctx.fillStyle = 'rgba(255,255,255,0.22)';
+        wctx.font = `bold ${9 * dpr}px sans-serif`;
+        wctx.fillText(`L${l + 1}`, 6 * dpr, yTop + 12 * dpr);
+      }
+
+      if (!state.sourceBuffer) {
+        wctx.strokeStyle = '#ffffff';
+        wctx.lineWidth = 2 * dpr;
+        wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
+        return;
+      }
+
+      const chan = state.sourceBuffer.getChannelData(0);
+      const sr = state.sourceBuffer.sampleRate;
+
+      state.segments.forEach((seg) => {
+        const lIdx = seg.layer || 0;
+        const laneTop = Math.round(rulerH + lIdx * layerH + 4 * dpr);
+        const laneH = Math.round(layerH - 8 * dpr);
+        const x1 = Math.max(0, ((seg.start - viewStart) / secPerPx) * dpr);
+        const x2 = Math.min(w, ((seg.end - viewStart) / secPerPx) * dpr);
+        if (x2 <= x1) return;
+
+        const isSel = seg.id === state.selectedSegId;
+        wctx.fillStyle = isSel ? '#155e75' : '#0f3b4c';
+        wctx.fillRect(x1, laneTop, x2 - x1, laneH);
+
+        this.drawClipWave(
+          chan, sr,
+          Math.max(seg.start, viewStart + (x1 / dpr) * secPerPx),
+          Math.min(seg.end, viewStart + (x2 / dpr) * secPerPx),
+          x1, x2, laneTop, laneH, dpr,
+          isSel ? '#67e8f9' : '#38bdf8'
+        );
+
+        wctx.fillStyle = isSel ? '#ffffff' : 'rgba(243,246,250,0.85)';
+        wctx.font = `bold ${9.5 * dpr}px sans-serif`;
+        wctx.fillText(seg.name, x1 + 6 * dpr, laneTop + 11 * dpr);
+
+        if (isSel) {
+          wctx.strokeStyle = '#ffffff';
+          wctx.lineWidth = 2 * dpr;
+          wctx.strokeRect(x1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, x2 - x1 - 2 * dpr), laneH - 2 * dpr);
+          const capW = Math.round(10 * dpr);
+          wctx.fillStyle = '#ffffff';
+          wctx.fillRect(x1, laneTop, capW, laneH);
+          wctx.fillRect(x2 - capW, laneTop, capW, laneH);
+        }
+      });
+
+      if (state.waveMarker && state.waveMarker.time >= viewStart && state.waveMarker.time <= viewEnd) {
+        const mx = ((state.waveMarker.time - viewStart) / secPerPx) * dpr;
+        const active = MarkerMod.shouldAppear();
+        const coverSeg = state.segments.find(s => MarkerMod.isCoveredBySeg(s));
+        const mLayer = coverSeg ? (coverSeg.layer || 0) : 1;
+        this.drawDiamond(mx, rulerH + mLayer * layerH + layerH * 0.5, dpr, active);
+      }
+
+      wctx.strokeStyle = '#ffffff';
+      wctx.lineWidth = 2 * dpr;
+      wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
+    },
+
+    renderCards() {
+      segList.innerHTML = '';
+      if (!state.sourceBuffer || state.segments.length === 0) {
+        segList.innerHTML = `<div style="text-align:center;color:var(--muted);padding:18px;font-size:0.82rem;">Tap Browse MP3 to load an audio file.</div>`;
+        return;
+      }
+
+      state.segments.forEach((seg, i) => {
+        const card = document.createElement('div');
+        card.className = 'seg-card' + (seg.id === state.selectedSegId ? ' selected' : '');
+        card.onclick = () => {
+          state.selectedSegId = seg.id;
+          MarkerMod.refreshUI();
+          this.refreshAll();
+        };
+
+        const top = document.createElement('div');
+        top.className = 'seg-top';
+
+        const nameInput = document.createElement('input');
+        nameInput.className = 'seg-title-input';
+        nameInput.value = seg.name;
+        nameInput.onclick = (e) => e.stopPropagation();
+        nameInput.onchange = (e) => {
+          seg.name = e.target.value.trim() || `Clip ${i + 1}`;
+          this.updateReadouts();
+          this.draw();
+          StorageMod.save(false);
+        };
+
+        const playBtnClip = document.createElement('button');
+        playBtnClip.className = 'btn btn-sm ' + (state.activePlayingSegId === seg.id ? 'btn-warn' : 'btn-primary');
+        playBtnClip.textContent = state.activePlayingSegId === seg.id ? '■ Playing' : '▶ Clip';
+        playBtnClip.onclick = (e) => {
+          e.stopPropagation();
+          state.selectedSegId = seg.id;
+          if (state.activePlayingSegId === seg.id) AudioMod.stop(true);
+          else AudioMod.play(seg.start, seg.end, seg);
+        };
+
+        top.append(nameInput, playBtnClip);
+        const timeInfo = document.createElement('div');
+        timeInfo.className = 'seg-time';
+        timeInfo.textContent = `Layer ${(seg.layer || 0) + 1} • ${fmtTime(seg.start)} → ${fmtTime(seg.end)}`;
+        card.append(top, timeInfo);
+
+        if (state.waveMarker && MarkerMod.isCoveredBySeg(seg)) {
+          const note = document.createElement('div');
+          note.className = 'seg-reached-note';
+          note.textContent = `◆ Marker @ ${fmtTime(state.waveMarker.time)}`;
+          card.appendChild(note);
+        }
+
+        const controls = document.createElement('div');
+        controls.className = 'seg-controls';
+        controls.onclick = (e) => e.stopPropagation();
+
+        const volWrap = document.createElement('label');
+        const volVal = document.createElement('span');
+        volVal.textContent = `Vol: ${Math.round(seg.gain * 100)}%`;
+        const volSlider = document.createElement('input');
+        volSlider.type = 'range'; volSlider.min = 0; volSlider.max = 2; volSlider.step = 0.05; volSlider.value = seg.gain;
+        volSlider.oninput = () => { seg.gain = parseFloat(volSlider.value); volVal.textContent = `Vol: ${Math.round(seg.gain * 100)}%`; StorageMod.save(false); };
+        volWrap.append(volVal, volSlider);
+
+        const fadeWrap = document.createElement('label');
+        const fadeVal = document.createElement('span');
+        fadeVal.textContent = `Fade: ${seg.fadeIn.toFixed(1)}s`;
+        const fadeSlider = document.createElement('input');
+        fadeSlider.type = 'range'; fadeSlider.min = 0; fadeSlider.max = 3; fadeSlider.step = 0.1; fadeSlider.value = seg.fadeIn;
+        fadeSlider.oninput = () => { const v = parseFloat(fadeSlider.value); seg.fadeIn = v; seg.fadeOut = v; fadeVal.textContent = `Fade: ${v.toFixed(1)}s`; StorageMod.save(false); };
+        fadeWrap.append(fadeVal, fadeSlider);
+
+        const wavBtn = document.createElement('button');
+        wavBtn.className = 'btn btn-sm btn-blue';
+        wavBtn.textContent = '⬇ WAV';
+        wavBtn.onclick = () => exportWav(seg);
+
+        controls.append(volWrap, fadeWrap, wavBtn);
+
+        const actions = document.createElement('div');
+        actions.className = 'seg-actions';
+        actions.onclick = (e) => e.stopPropagation();
+
+        [0, 1, 2].forEach((l) => {
+          const lb = document.createElement('button');
+          lb.className = 'btn btn-sm ' + (seg.layer === l ? 'btn-primary' : '');
+          lb.textContent = `L${l + 1}`;
+          lb.onclick = () => this.setLayer(seg, l);
+          actions.appendChild(lb);
+        });
+
+        const mergeBtn = document.createElement('button');
+        mergeBtn.className = 'btn btn-sm';
+        mergeBtn.textContent = 'Merge Next';
+        mergeBtn.disabled = i >= state.segments.length - 1;
+        mergeBtn.onclick = () => this.mergeNext(i);
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn btn-sm btn-danger';
+        delBtn.textContent = '✕';
+        delBtn.onclick = () => this.deleteSeg(i);
+
+        actions.append(mergeBtn, delBtn);
+        card.append(controls, actions);
+        segList.appendChild(card);
+      });
+    },
+
+    refreshAll() {
+      this.updateReadouts();
+      this.renderCards();
+      this.draw();
+    }
+  };
+
+  // =========================================================================
+  // DRAG INTERACTION (Tail drag, Layer drag, Timeline scroll)
+  // =========================================================================
+  const DragMod = {
+    mode: null,
+    segId: null,
+    startX: 0,
+    startCursor: 0,
+    startEnd: 0,
+    wasPlaying: false,
+
+    hitTail(cssX, cssY, rect) {
+      if (!state.sourceBuffer || cssY < RULER_H_CSS) return null;
+      const { secPerPx, viewStart } = TimelineMod.getMetrics(rect.width);
+      const layerH = (rect.height - RULER_H_CSS) / NUM_LAYERS;
+      for (let i = state.segments.length - 1; i >= 0; i--) {
+        const s = state.segments[i];
+        const top = RULER_H_CSS + (s.layer || 0) * layerH;
+        const endX = (s.end - viewStart) / secPerPx;
+        if (Math.abs(cssX - endX) <= 18 && cssY >= top && cssY <= top + layerH) return s;
+      }
+      return null;
+    },
+
+    hitClip(cssX, cssY, rect) {
+      if (!state.sourceBuffer || cssY < RULER_H_CSS) return null;
+      const { secPerPx, viewStart } = TimelineMod.getMetrics(rect.width);
+      const t = viewStart + cssX * secPerPx;
+      const layerH = (rect.height - RULER_H_CSS) / NUM_LAYERS;
+      const lIdx = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cssY - RULER_H_CSS) / layerH)));
+      return state.segments.find(s => (s.layer || 0) === lIdx && t >= s.start && t <= s.end) || null;
+    },
+
+    onStart(cx, cy) {
+      if (!state.sourceBuffer) return;
+      const rect = waveCanvas.getBoundingClientRect();
+      const x = cx - rect.left;
+      const y = cy - rect.top;
+
+      this.wasPlaying = state.isPlaying;
+      if (state.isPlaying) AudioMod.stop(true);
+      this.startX = cx;
+      this.startCursor = state.cursorPos;
+
+      const tail = this.hitTail(x, y, rect);
+      if (tail) {
+        this.mode = 'tail';
+        this.segId = tail.id;
+        this.startEnd = tail.end;
+        state.selectedSegId = tail.id;
+      } else {
+        const clip = this.hitClip(x, y, rect);
+        if (clip) {
+          this.mode = 'layer';
+          this.segId = clip.id;
+          state.selectedSegId = clip.id;
+        } else {
+          this.mode = 'wave';
+          this.segId = null;
+        }
+      }
+      waveBox.classList.add('dragging');
+      TimelineMod.refreshAll();
+      MarkerMod.refreshUI();
+    },
+
+    onMove(cx, cy) {
+      if (!this.mode || !state.sourceBuffer) return;
+      const rect = waveCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dx = cx - this.startX;
+      const { totalDur, secPerPx } = TimelineMod.getMetrics(rect.width);
+
+      if (this.mode === 'tail') {
+        const seg = state.segments.find(s => s.id === this.segId);
+        if (!seg) return;
+        seg.end = Math.max(seg.start + 0.05, Math.min(totalDur, this.startEnd + dx * secPerPx));
+        MarkerMod.syncWithSeg(seg);
+        TimelineMod.renderCards();
+        TimelineMod.draw();
+      } else if (this.mode === 'layer') {
+        const seg = state.segments.find(s => s.id === this.segId);
+        if (seg && typeof cy === 'number') {
+          const layerH = Math.max(1, (rect.height - RULER_H_CSS) / NUM_LAYERS);
+          const nextL = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cy - rect.top - RULER_H_CSS) / layerH)));
+          if (seg.layer !== nextL) {
+            seg.layer = nextL;
+            MarkerMod.syncWithSeg(seg);
+            TimelineMod.renderCards();
+          }
+        }
+        state.cursorPos = Math.max(0, Math.min(totalDur, this.startCursor - dx * secPerPx));
+        TimelineMod.updateReadouts();
+        TimelineMod.draw();
+      } else if (this.mode === 'wave') {
+        state.cursorPos = Math.max(0, Math.min(totalDur, this.startCursor - dx * secPerPx));
+        TimelineMod.updateReadouts();
+        TimelineMod.draw();
+      }
+    },
+
+    onEnd() {
+      if (!this.mode || !state.sourceBuffer) return;
+      const prev = this.mode;
+      this.mode = null;
+      this.segId = null;
+      waveBox.classList.remove('dragging');
+      TimelineMod.refreshAll();
+      MarkerMod.refreshUI();
+      StorageMod.save(false);
+      if (prev === 'wave' && this.wasPlaying) AudioMod.play(state.cursorPos, state.sourceBuffer.duration);
+      this.wasPlaying = false;
+    }
+  };
+
+  // =========================================================================
+  // MODULE 4: SAFE STORAGE & WAV EXPORT
+  // =========================================================================
+  const StorageMod = {
+    DB: 'Mp3SplitterEditorDB_v2',
+    STORE: 'store',
+
+    open() {
+      return new Promise((res, rej) => {
+        if (!window.indexedDB) return rej(new Error('No IDB'));
+        const r = indexedDB.open(this.DB, 1);
+        r.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(this.STORE)) db.createObjectStore(this.STORE);
+        };
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+    },
+
+    async save(includeAudio) {
+      try {
+        saveStatus.textContent = 'Saving...';
+        const db = await this.open();
+        const tx = db.transaction(this.STORE, 'readwrite');
+        const st = tx.objectStore(this.STORE);
+        st.put(state.segments, 'segments');
+        st.put(state.waveMarker, 'waveMarker');
+        st.put(state.fileName, 'fileName');
+        st.put(state.cursorPos, 'cursorPos');
+        if (includeAudio && state.rawArrayBuffer) st.put(state.rawArrayBuffer, 'rawAudio');
+        tx.oncomplete = () => { saveStatus.textContent = 'Auto-Saved'; };
+      } catch (_) {
+        saveStatus.textContent = 'Ready';
+      }
+    },
+
+    async restore() {
+      try {
+        const db = await this.open();
+        const tx = db.transaction(this.STORE, 'readonly');
+        const st = tx.objectStore(this.STORE);
+        const get = (k) => new Promise((r) => {
+          const q = st.get(k);
+          q.onsuccess = () => r(q.result);
+          q.onerror = () => r(null);
+        });
+
+        const raw = await get('rawAudio');
+        const name = await get('fileName');
+        const segs = await get('segments');
+        const mark = await get('waveMarker');
+        const cur = await get('cursorPos');
+
+        if (name) { state.fileName = name; fileNameEl.textContent = name; }
+        if (mark && typeof mark.time === 'number') state.waveMarker = { time: mark.time, revealed: !!mark.revealed };
+
+        if (raw) {
+          state.rawArrayBuffer = raw;
+          await AudioMod.decode(raw.slice(0), false);
+          if (Array.isArray(segs) && segs.length > 0) {
+            state.segments = segs.map(s => ({ ...s, layer: typeof s.layer === 'number' ? s.layer : 0 }));
+            state.selectedSegId = state.segments[0].id;
+          }
+          if (typeof cur === 'number') state.cursorPos = cur;
+        }
+      } catch (_) {}
+      TimelineMod.refreshAll();
+      MarkerMod.refreshUI();
+    }
+  };
+
+  function exportWav(seg) {
+    if (!state.sourceBuffer) return;
+    const sr = state.sourceBuffer.sampleRate;
+    const i0 = Math.max(0, Math.floor(seg.start * sr));
+    const i1 = Math.min(state.sourceBuffer.length, Math.floor(seg.end * sr));
+    const len = Math.max(1, i1 - i0);
+    const chs = state.sourceBuffer.numberOfChannels;
+    const inter = new Float32Array(len * chs);
+    const fIn = Math.floor(seg.fadeIn * sr);
+    const fOut = Math.floor(seg.fadeOut * sr);
+
+    for (let c = 0; c < chs; c++) {
+      const data = state.sourceBuffer.getChannelData(c);
+      for (let i = 0; i < len; i++) {
+        let env = seg.gain;
+        if (fIn > 0 && i < fIn) env *= (i / fIn);
+        if (fOut > 0 && i > len - fOut) env *= Math.max(0, (len - i) / fOut);
+        inter[i * chs + c] = Math.max(-1, Math.min(1, data[i0 + i] * env));
+      }
+    }
+
+    const buf = new ArrayBuffer(44 + inter.length * 2);
+    const v = new DataView(buf);
+    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    ws(0, 'RIFF'); v.setUint32(4, 36 + inter.length * 2, true); ws(8, 'WAVE');
+    ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, chs, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * chs * 2, true); v.setUint16(32, chs * 2, true); v.setUint16(34, 16, true);
+    ws(36, 'data'); v.setUint32(40, inter.length * 2, true);
+    let off = 44;
+    for (let i = 0; i < inter.length; i++, off += 2) {
+      const sample = Math.max(-1, Math.min(1, inter[i]));
+      v.setInt16(off, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+    }
+    const blob = new Blob([buf], { type: 'audio/wav' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${seg.name.replace(/[^a-zA-Z0-9_-]/g, '_')}.wav`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  // --- Event Bindings ---
+  browseMp3Btn.onclick = () => AudioMod.openPicker();
+  mp3Input.onchange = (e) => { if (e.target.files?.[0]) AudioMod.loadFile(e.target.files[0]); };
+
+  playBtn.onclick = () => { if (state.sourceBuffer) AudioMod.play(state.cursorPos, state.sourceBuffer.duration); };
+  pauseBtn.onclick = () => AudioMod.stop(true);
+  splitBtn.onclick = () => TimelineMod.splitAtCenter();
+
+  zoomBtn.onclick = () => {
+    const levels = [1, 4, 12, 25];
+    state.zoom = levels[(levels.indexOf(state.zoom) + 1) % levels.length];
+    zoomBtn.textContent = `Zoom: ${state.zoom}x`;
+    TimelineMod.draw();
+  };
+
+  markerBtn.onclick = () => MarkerMod.setOrReplace();
+  removeMarkerBtn.onclick = () => MarkerMod.remove();
+  markerStatusPill.onclick = () => {
+    if (!state.sourceBuffer || !state.waveMarker) return;
+    if (state.isPlaying) AudioMod.stop(false);
+    state.cursorPos = state.waveMarker.time;
+    TimelineMod.updateReadouts();
+    TimelineMod.draw();
+  };
+
+  exportAllBtn.onclick = () => state.segments.forEach((s, i) => setTimeout(() => exportWav(s), i * 250));
+
+  exportProjectBtn.onclick = () => {
+    const payload = JSON.stringify({ fileName: state.fileName, segments: state.segments, waveMarker: state.waveMarker }, null, 2);
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `${state.fileName}_project.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  importProjectInput.onchange = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const data = JSON.parse(await f.text());
+    if (Array.isArray(data.segments)) {
+      state.segments = data.segments.map(s => ({ ...s, layer: typeof s.layer === 'number' ? s.layer : 0 }));
+      state.waveMarker = data.waveMarker && typeof data.waveMarker.time === 'number' ? data.waveMarker : null;
+      if (data.fileName) { state.fileName = data.fileName; fileNameEl.textContent = data.fileName; }
+      state.selectedSegId = state.segments[0]?.id || null;
+      TimelineMod.refreshAll();
+      MarkerMod.refreshUI();
+      StorageMod.save(false);
+    }
+  };
+
+  waveCanvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 0) { e.preventDefault(); DragMod.onStart(e.touches[0].clientX, e.touches[0].clientY); }
+  }, { passive: false });
+  waveCanvas.addEventListener('touchmove', (e) => {
+    if (DragMod.mode && e.touches.length > 0) { e.preventDefault(); DragMod.onMove(e.touches[0].clientX, e.touches[0].clientY); }
+  }, { passive: false });
+  waveCanvas.addEventListener('touchend', () => { if (DragMod.mode) DragMod.onEnd(); });
+  waveCanvas.addEventListener('mousedown', (e) => { if (e.button === 0) DragMod.onStart(e.clientX, e.clientY); });
+  window.addEventListener('mousemove', (e) => { if (DragMod.mode) DragMod.onMove(e.clientX, e.clientY); });
+  window.addEventListener('mouseup', () => { if (DragMod.mode) DragMod.onEnd(); });
+
   function tick() {
-    if (isPlaying) { updateReadouts(); drawWave(); }
+    if (state.isPlaying) {
+      TimelineMod.updateReadouts();
+      TimelineMod.draw();
+    }
     requestAnimationFrame(tick);
   }
 
-  window.addEventListener('resize', drawWave);
-  restoreSavedSession();
+  window.addEventListener('resize', () => TimelineMod.draw());
+  StorageMod.restore();
   requestAnimationFrame(tick);
 })();
 </script>
