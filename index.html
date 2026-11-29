@@ -193,7 +193,6 @@
   const NUM_LAYERS = 3;
   const RULER_H_CSS = 22;
   const BASE_PX_PER_SEC = 52;
-  // Light magnet so user can freely position near tails
   const MAGNET_CATCH_SEC = 0.035;
   const MAGNET_BREAK_SEC = 0.065;
 
@@ -202,15 +201,16 @@
     sourceBuffer: null,
     rawArrayBuffer: null,
     fileName: 'Extracted audio',
-    activeSource: null,
+    activeSources: [],
     isPlaying: false,
     playStartCtx: 0,
-    playStartPos: 0,
+    playStartCursor: 0,
     cursorPos: 0,
+    singleClipMode: null, // null | { segId, startCursor, endCursor }
     activePlayingSegId: null,
     selectedSegId: null,
     zoom: 1.0,
-    segments: [], // { id, name, start, end, offset, layer, gain, fadeIn, fadeOut }
+    segments: [],
     waveMarker: null,
     kissGlow: null
   };
@@ -262,7 +262,6 @@
     }
   }
 
-  // Timeline placement of a segment block: [placeStart, placeEnd]
   function getPlacedRange(seg) {
     const off = seg.offset || 0;
     return {
@@ -273,7 +272,7 @@
   }
 
   // =========================================================================
-  // MODULE 1: MP3 LOADER & AUDIO ENGINE
+  // MODULE 1: MP3 LOADER & CLIP-AWARE AUDIO ENGINE
   // =========================================================================
   const AudioMod = {
     getCtx() {
@@ -340,84 +339,128 @@
       MarkerMod.refreshUI();
     },
 
+    getMaxTimelineEnd() {
+      if (!state.sourceBuffer) return 0;
+      const clipMax = state.segments.reduce((acc, s) => Math.max(acc, getPlacedRange(s).placeEnd), 0);
+      return Math.max(state.sourceBuffer.duration, clipMax);
+    },
+
     getPos() {
       if (!state.sourceBuffer) return 0;
       if (DragMod.mode === 'wave') return state.cursorPos;
       if (!state.isPlaying || !state.audioCtx) return state.cursorPos;
-      return Math.min(state.sourceBuffer.duration, state.playStartPos + (state.audioCtx.currentTime - state.playStartCtx));
+      const cur = state.playStartCursor + (state.audioCtx.currentTime - state.playStartCtx);
+      if (state.singleClipMode) {
+        return Math.min(state.singleClipMode.endCursor, cur);
+      }
+      return Math.min(this.getMaxTimelineEnd(), cur);
+    },
+
+    clearSources() {
+      state.activeSources.forEach((src) => {
+        try { src.stop(); } catch (_) {}
+      });
+      state.activeSources = [];
     },
 
     stop(updateCursor = true) {
-      if (state.activeSource) {
-        try { state.activeSource.stop(); } catch (_) {}
-        state.activeSource = null;
-      }
       if (updateCursor && state.isPlaying && state.audioCtx) {
-        state.cursorPos = Math.min(
-          state.sourceBuffer ? state.sourceBuffer.duration : 0,
-          state.playStartPos + (state.audioCtx.currentTime - state.playStartCtx)
-        );
+        state.cursorPos = this.getPos();
       }
+      this.clearSources();
       state.isPlaying = false;
+      state.singleClipMode = null;
       state.activePlayingSegId = null;
       TimelineMod.renderCards();
     },
 
-    play(startSec, endSec, seg = null) {
-      if (!state.sourceBuffer) return;
-      this.stop(false);
-      const ctx = this.getCtx();
-      const off = seg ? (seg.offset || 0) : 0;
-      const rawStart = seg ? seg.start : (startSec - off);
-      const rawEnd = seg ? seg.end : (endSec - off);
-      const s0 = Math.max(0, Math.min(state.sourceBuffer.duration - 0.01, rawStart));
-      const s1 = Math.max(s0 + 0.01, Math.min(state.sourceBuffer.duration, rawEnd || state.sourceBuffer.duration));
-      const dur = s1 - s0;
+    scheduleSegment(seg, fromTimelineSec, toTimelineSec, ctx, now) {
+      const { placeStart, placeEnd } = getPlacedRange(seg);
+      const overlapStart = Math.max(fromTimelineSec, placeStart);
+      const overlapEnd = Math.min(toTimelineSec, placeEnd);
+      if (overlapEnd <= overlapStart + 0.005) return;
+
+      const off = seg.offset || 0;
+      const srcStart = Math.max(0, Math.min(state.sourceBuffer.duration - 0.005, overlapStart - off));
+      const srcDur = Math.max(0.005, Math.min(state.sourceBuffer.duration - srcStart, overlapEnd - overlapStart));
+      const when = now + Math.max(0, overlapStart - fromTimelineSec);
 
       const src = ctx.createBufferSource();
       src.buffer = state.sourceBuffer;
 
       const gain = ctx.createGain();
-      const now = ctx.currentTime;
-      const baseGain = seg ? seg.gain : 1.0;
-      const fIn = seg ? Math.min(seg.fadeIn, dur * 0.45) : 0;
-      const fOut = seg ? Math.min(seg.fadeOut, dur * 0.45) : 0;
+      const totalClipDur = Math.max(0.01, placeEnd - placeStart);
+      const fIn = Math.min(seg.fadeIn || 0, totalClipDur * 0.45);
+      const fOut = Math.min(seg.fadeOut || 0, totalClipDur * 0.45);
+      const baseGain = typeof seg.gain === 'number' ? seg.gain : 1.0;
 
-      if (fIn > 0) {
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(baseGain, now + fIn);
-      } else {
-        gain.gain.setValueAtTime(baseGain, now);
+      gain.gain.setValueAtTime(baseGain, when);
+      if (fIn > 0 && overlapStart < placeStart + fIn) {
+        gain.gain.setValueAtTime(0.0001, when);
+        gain.gain.linearRampToValueAtTime(baseGain, when + Math.min(srcDur, (placeStart + fIn) - overlapStart));
       }
-      if (fOut > 0 && dur > fOut) {
-        gain.gain.setValueAtTime(baseGain, now + dur - fOut);
-        gain.gain.linearRampToValueAtTime(0.0001, now + dur);
+      if (fOut > 0 && overlapEnd > placeEnd - fOut) {
+        const fadeStartRel = Math.max(0, (placeEnd - fOut) - overlapStart);
+        gain.gain.setValueAtTime(baseGain, when + fadeStartRel);
+        gain.gain.linearRampToValueAtTime(0.0001, when + srcDur);
       }
 
       src.connect(gain);
       gain.connect(ctx.destination);
-      src.start(now, s0, dur);
+      src.start(when, srcStart, srcDur);
+      state.activeSources.push(src);
+    },
 
-      state.activeSource = src;
+    // Play ONLY separated/placed clips along timeline (gaps stay silent!)
+    playTimeline(fromCursor) {
+      if (!state.sourceBuffer) return;
+      this.stop(false);
+      const ctx = this.getCtx();
+      const now = ctx.currentTime;
+      const maxEnd = this.getMaxTimelineEnd();
+      const startCur = Math.max(0, Math.min(maxEnd, fromCursor));
+      if (startCur >= maxEnd - 0.01) {
+        state.cursorPos = 0;
+        TimelineMod.refreshAll();
+        return;
+      }
+
       state.isPlaying = true;
+      state.singleClipMode = null;
+      state.activePlayingSegId = null;
       state.playStartCtx = now;
-      state.playStartPos = s0 + off;
-      state.activePlayingSegId = seg ? seg.id : null;
+      state.playStartCursor = startCur;
+      state.cursorPos = startCur;
 
-      src.onended = () => {
-        if (state.activeSource === src) {
-          state.cursorPos = s1 + off;
-          state.isPlaying = false;
-          state.activePlayingSegId = null;
-          TimelineMod.refreshAll();
-        }
-      };
+      state.segments.forEach((seg) => {
+        this.scheduleSegment(seg, startCur, maxEnd, ctx, now);
+      });
+
+      TimelineMod.renderCards();
+    },
+
+    // Play ONLY a single clip from its start to its end (respects splits & tail pulls)
+    playSingleClip(seg) {
+      if (!state.sourceBuffer || !seg) return;
+      this.stop(false);
+      const ctx = this.getCtx();
+      const now = ctx.currentTime;
+      const { placeStart, placeEnd } = getPlacedRange(seg);
+
+      state.isPlaying = true;
+      state.singleClipMode = { segId: seg.id, startCursor: placeStart, endCursor: placeEnd };
+      state.activePlayingSegId = seg.id;
+      state.playStartCtx = now;
+      state.playStartCursor = placeStart;
+      state.cursorPos = placeStart;
+
+      this.scheduleSegment(seg, placeStart, placeEnd, ctx, now);
       TimelineMod.renderCards();
     }
   };
 
   // =========================================================================
-  // MODULE 2: MARKER LOGIC (Pure visual marker; never blocks wave/tail/empty tap)
+  // MODULE 2: MARKER LOGIC
   // =========================================================================
   const MarkerMod = {
     isCoveredBySeg(seg) {
@@ -499,7 +542,6 @@
       return { totalDur, pos, pxPerSec, secPerPx, viewStart, viewEnd };
     },
 
-    // Prevent overlapping [placeStart, placeEnd] with other clips on the same layer
     preventOverlapBlock(candStart, candEnd, segId, layer) {
       const dur = Math.max(0.05, candEnd - candStart);
       const totalDur = state.sourceBuffer ? state.sourceBuffer.duration : 0;
@@ -528,7 +570,6 @@
       return { placeStart: s, placeEnd: e };
     },
 
-    // Light magnet snap when kissing another clip's tail/edge, plus 0.03s / 0.05s re-kiss steps when forced
     applyLightMagnet(rawTime, segId, layer, tag) {
       const others = state.segments.filter(s => s.id !== segId);
       const targets = [];
@@ -651,7 +692,6 @@
       segCountReadout.textContent = `${state.segments.length} ${state.segments.length === 1 ? 'Clip' : 'Clips'}`;
     },
 
-    // Draws the whole clip waveform block shifted by seg.offset
     drawClipWaveBlock(chan, sr, seg, x0, x1, laneTop, laneH, dpr, color) {
       const off = seg.offset || 0;
       const placeStart = seg.start + off;
@@ -900,7 +940,7 @@
           e.stopPropagation();
           state.selectedSegId = seg.id;
           if (state.activePlayingSegId === seg.id) AudioMod.stop(true);
-          else AudioMod.play(seg.start, seg.end, seg);
+          else AudioMod.playSingleClip(seg);
         };
 
         top.append(nameInput, playBtnClip);
@@ -984,7 +1024,7 @@
   // DRAG, WHOLE-WAVE MOVE, PULL TAIL, EMPTY UNSELECT & LIGHT MAGNET
   // =========================================================================
   const DragMod = {
-    mode: null, // null | 'pinch' | 'pull-left' | 'pull-right' | 'move-whole' | 'wave'
+    mode: null,
     segId: null,
     startX: 0,
     startCursor: 0,
@@ -1096,13 +1136,11 @@
 
       const clip = this.hitClip(x, y, rect);
       if (clip) {
-        // Move whole wave block via offset (timeline does NOT move)
         state.selectedSegId = clip.id;
         this.segId = clip.id;
         this.mode = 'move-whole';
         this.startOffset = clip.offset || 0;
       } else {
-        // Empty space inside wave area: unselect wave and scroll timeline
         state.selectedSegId = null;
         this.segId = null;
         this.mode = 'wave';
@@ -1145,7 +1183,6 @@
         TimelineMod.renderCards();
         TimelineMod.draw();
       } else if (this.mode === 'move-whole') {
-        // Move whole clip as one block (audio + box shift together by seg.offset)
         const seg = state.segments.find(s => s.id === this.segId);
         if (!seg) return;
 
@@ -1197,7 +1234,7 @@
       TimelineMod.refreshAll();
       MarkerMod.refreshUI();
       StorageMod.save(false);
-      if (prev === 'wave' && this.wasPlaying) AudioMod.play(state.cursorPos, state.sourceBuffer.duration);
+      if (prev === 'wave' && this.wasPlaying) AudioMod.playTimeline(state.cursorPos);
       this.wasPlaying = false;
       setTimeout(() => { this.touchHandled = false; }, 120);
     }
@@ -1207,7 +1244,7 @@
   // MODULE 4: SAFE STORAGE & WAV EXPORT
   // =========================================================================
   const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v8',
+    DB: 'Mp3SplitterEditorDB_v9',
     STORE: 'store',
 
     open() {
@@ -1327,7 +1364,7 @@
   browseMp3Btn.onclick = () => AudioMod.openPicker();
   mp3Input.onchange = (e) => { if (e.target.files?.[0]) AudioMod.loadFile(e.target.files[0]); };
 
-  playBtn.onclick = () => { if (state.sourceBuffer) AudioMod.play(state.cursorPos, state.sourceBuffer.duration); };
+  playBtn.onclick = () => { if (state.sourceBuffer) AudioMod.playTimeline(state.cursorPos); };
   pauseBtn.onclick = () => AudioMod.stop(true);
   splitBtn.onclick = () => TimelineMod.splitAtCenter();
 
@@ -1381,6 +1418,19 @@
   function tick() {
     let redraw = false;
     if (state.isPlaying) {
+      const pos = AudioMod.getPos();
+      if (state.singleClipMode && pos >= state.singleClipMode.endCursor - 0.005) {
+        state.cursorPos = state.singleClipMode.endCursor;
+        AudioMod.stop(false);
+        TimelineMod.refreshAll();
+        return requestAnimationFrame(tick);
+      }
+      if (!state.singleClipMode && pos >= AudioMod.getMaxTimelineEnd() - 0.005) {
+        state.cursorPos = AudioMod.getMaxTimelineEnd();
+        AudioMod.stop(false);
+        TimelineMod.refreshAll();
+        return requestAnimationFrame(tick);
+      }
       TimelineMod.updateReadouts();
       redraw = true;
     }
