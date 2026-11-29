@@ -156,7 +156,7 @@
     <canvas id="waveCanvas"></canvas>
   </div>
   <div class="wave-hint">
-    <span>2-finger pinch = Zoom • Hold clip = Drag only • Pull tail bar on split clip</span>
+    <span>2-finger pinch = Zoom • Hold clip = Drag only • Left & Right bars = Pull cut</span>
     <span id="zoomBadge" style="color:var(--wave);font-family:monospace;">1.0x</span>
   </div>
   <div class="meta-bar">
@@ -186,13 +186,12 @@
   <div class="seg-list" id="segList"></div>
 </div>
 
-<footer>created by paulm</footer>
+<footer>created by paulm</footer>[span_2](start_span)[span_2](end_span)
 
 <script>
 (() => {
   const NUM_LAYERS = 3;
   const RULER_H_CSS = 22;
-  // Standard CapCut-like timeline scale: ~52px per second at 1.0x zoom
   const BASE_PX_PER_SEC = 52;
 
   const state = {
@@ -452,7 +451,7 @@
   };
 
   // =========================================================================
-  // MODULE 3: STANDARD CAPCUT-LIKE TIMELINE & CLIPS
+  // MODULE 3: TIMELINE, REAL CLIP WRAPPING & DUAL PULLING BARS
   // =========================================================================
   const TimelineMod = {
     getMetrics(cssW) {
@@ -466,13 +465,19 @@
       return { totalDur, pos, pxPerSec, secPerPx, viewStart, viewEnd };
     },
 
-    // Check if there is a cut/split boundary after this clip that its tail pulling bar can pull into
-    getCutPullLimit(seg) {
+    // Bounds for pulling left/right bars when split clips exist
+    getPullBounds(seg) {
       const totalDur = state.sourceBuffer ? state.sourceBuffer.duration : 0;
-      const nextSameOrAny = state.segments
+      const prevClip = state.segments
+        .filter(s => s.id !== seg.id && s.end <= seg.start + 0.02)
+        .sort((a, b) => b.end - a.end)[0];
+      const nextClip = state.segments
         .filter(s => s.id !== seg.id && s.start >= seg.end - 0.02)
         .sort((a, b) => a.start - b.start)[0];
-      return nextSameOrAny ? nextSameOrAny.start : totalDur;
+
+      const minStart = prevClip ? prevClip.end : 0;
+      const maxEnd = nextClip ? nextClip.start : totalDur;
+      return { minStart, maxEnd };
     },
 
     splitAtCenter() {
@@ -601,7 +606,7 @@
 
       wctx.clearRect(0, 0, w, h);
 
-      // Standard CapCut-style timeline ruler (00:00, 00:01, 00:02...)
+      // Ruler
       wctx.fillStyle = '#0e131b';
       wctx.fillRect(0, 0, w, rulerH);
       wctx.strokeStyle = 'rgba(255,255,255,0.12)';
@@ -611,7 +616,7 @@
       const { totalDur, viewStart, viewEnd, secPerPx } = this.getMetrics(rect.width);
 
       if (state.sourceBuffer) {
-        const tickStep = state.zoom >= 3 ? 0.5 : (state.zoom >= 1.5 ? 1 : 1);
+        const tickStep = state.zoom >= 3 ? 0.5 : 1;
         const firstT = Math.floor(viewStart / tickStep) * tickStep;
         wctx.fillStyle = '#8b95a5';
         wctx.font = `600 ${9.5 * dpr}px monospace`;
@@ -645,48 +650,63 @@
 
       const chan = state.sourceBuffer.getChannelData(0);
       const sr = state.sourceBuffer.sampleRate;
+      const hasCut = state.segments.length > 1;
 
       state.segments.forEach((seg) => {
         const lIdx = seg.layer || 0;
         const laneTop = Math.round(rulerH + lIdx * layerH + 4 * dpr);
         const laneH = Math.round(layerH - 8 * dpr);
-        const x1 = Math.max(0, ((seg.start - viewStart) / secPerPx) * dpr);
-        const x2 = Math.min(w, ((seg.end - viewStart) / secPerPx) * dpr);
-        if (x2 <= x1) return;
 
+        // True un-clamped clip pixel coordinates (moves with wave scroll!)
+        const rawX1 = ((seg.start - viewStart) / secPerPx) * dpr;
+        const rawX2 = ((seg.end - viewStart) / secPerPx) * dpr;
+        if (rawX2 < -60 * dpr || rawX1 > w + 60 * dpr) return;
+
+        const drawX1 = Math.max(0, rawX1);
+        const drawX2 = Math.min(w, rawX2);
         const isSel = seg.id === state.selectedSegId;
-        wctx.fillStyle = isSel ? '#155e75' : '#0f3b4c';
-        wctx.fillRect(x1, laneTop, x2 - x1, laneH);
 
-        this.drawClipWave(
-          chan, sr,
-          Math.max(seg.start, viewStart + (x1 / dpr) * secPerPx),
-          Math.min(seg.end, viewStart + (x2 / dpr) * secPerPx),
-          x1, x2, laneTop, laneH, dpr,
-          isSel ? '#67e8f9' : '#38bdf8'
-        );
+        if (drawX2 > drawX1) {
+          wctx.fillStyle = isSel ? '#155e75' : '#0f3b4c';
+          wctx.fillRect(drawX1, laneTop, drawX2 - drawX1, laneH);
 
-        wctx.fillStyle = isSel ? '#ffffff' : 'rgba(243,246,250,0.85)';
-        wctx.font = `bold ${9.5 * dpr}px sans-serif`;
-        wctx.fillText(seg.name, x1 + 6 * dpr, laneTop + 11 * dpr);
+          this.drawClipWave(
+            chan, sr,
+            Math.max(seg.start, viewStart + (drawX1 / dpr) * secPerPx),
+            Math.min(seg.end, viewStart + (drawX2 / dpr) * secPerPx),
+            drawX1, drawX2, laneTop, laneH, dpr,
+            isSel ? '#67e8f9' : '#38bdf8'
+          );
 
-        // Selected wrap + tail pulling bar whenever clip is selected
+          wctx.fillStyle = isSel ? '#ffffff' : 'rgba(243,246,250,0.85)';
+          wctx.font = `bold ${9.5 * dpr}px sans-serif`;
+          wctx.fillText(seg.name, drawX1 + 6 * dpr, laneTop + 11 * dpr);
+        }
+
+        // True selection wrap & BOTH left + right pulling bars (moves with wave, never stuck on frame)
         if (isSel) {
+          const boxW = Math.max(4 * dpr, rawX2 - rawX1);
           wctx.strokeStyle = '#ffffff';
           wctx.lineWidth = 2 * dpr;
-          wctx.strokeRect(x1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, x2 - x1 - 2 * dpr), laneH - 2 * dpr);
+          wctx.strokeRect(rawX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, boxW - 2 * dpr), laneH - 2 * dpr);
 
-          const capW = Math.round(10 * dpr);
-          wctx.fillStyle = '#ffffff';
-          wctx.fillRect(x1, laneTop, capW, laneH);
+          if (hasCut) {
+            const barW = Math.round(12 * dpr);
+            const gripH = Math.round(14 * dpr);
+            const gripY = Math.round(laneTop + laneH * 0.5 - gripH * 0.5);
 
-          // Dedicated tail pulling bar on right edge
-          const pullBarW = Math.round(14 * dpr);
-          wctx.fillStyle = '#ffab00';
-          wctx.fillRect(x2 - pullBarW, laneTop, pullBarW, laneH);
-          wctx.fillStyle = '#080b10';
-          const barMidY = Math.round(laneTop + laneH * 0.5 - 7 * dpr);
-          wctx.fillRect(x2 - Math.round(8 * dpr), barMidY, Math.round(3 * dpr), Math.round(14 * dpr));
+            // Left pulling bar
+            wctx.fillStyle = '#ffab00';
+            wctx.fillRect(rawX1, laneTop, barW, laneH);
+            wctx.fillStyle = '#080b10';
+            wctx.fillRect(rawX1 + Math.round(5 * dpr), gripY, Math.round(2 * dpr), gripH);
+
+            // Right pulling bar
+            wctx.fillStyle = '#ffab00';
+            wctx.fillRect(rawX2 - barW, laneTop, barW, laneH);
+            wctx.fillStyle = '#080b10';
+            wctx.fillRect(rawX2 - Math.round(7 * dpr), gripY, Math.round(2 * dpr), gripH);
+          }
         }
       });
 
@@ -822,11 +842,11 @@
   // DRAG & 2-FINGER PINCH ZOOM MODULE
   // =========================================================================
   const DragMod = {
-    mode: null, // null | 'pinch' | 'tail' | 'layer' | 'wave'
+    mode: null, // null | 'pinch' | 'pull-left' | 'pull-right' | 'layer' | 'wave'
     segId: null,
     startX: 0,
     startCursor: 0,
-    startEnd: 0,
+    startEdgeTime: 0,
     pinchStartDist: 0,
     pinchStartZoom: 1.0,
     wasPlaying: false,
@@ -835,18 +855,22 @@
       return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
     },
 
-    // Tail pulling bar is active on the selected clip when there is a cut/split part
-    hitTailBar(cssX, cssY, rect) {
+    // Check left or right pulling bar on selected clip when cut/split exists
+    hitPullBar(cssX, cssY, rect) {
       if (!state.sourceBuffer || cssY < RULER_H_CSS || state.segments.length <= 1) return null;
       const sel = state.segments.find(s => s.id === state.selectedSegId);
       if (!sel) return null;
       const { secPerPx, viewStart } = TimelineMod.getMetrics(rect.width);
       const layerH = (rect.height - RULER_H_CSS) / NUM_LAYERS;
       const top = RULER_H_CSS + (sel.layer || 0) * layerH;
-      const endX = (sel.end - viewStart) / secPerPx;
-      if (Math.abs(cssX - endX) <= 20 && cssY >= top && cssY <= top + layerH) {
-        return sel;
-      }
+      if (cssY < top || cssY > top + layerH) return null;
+
+      const leftX = (sel.start - viewStart) / secPerPx;
+      const rightX = (sel.end - viewStart) / secPerPx;
+      const hitPad = 22;
+
+      if (Math.abs(cssX - leftX) <= hitPad) return { seg: sel, edge: 'left' };
+      if (Math.abs(cssX - rightX) <= hitPad) return { seg: sel, edge: 'right' };
       return null;
     },
 
@@ -863,7 +887,6 @@
       if (!state.sourceBuffer || e.touches.length === 0) return;
       e.preventDefault();
 
-      // 2 fingers = Pinch zoom (extend / extract timeline scale only)
       if (e.touches.length >= 2) {
         if (state.isPlaying) AudioMod.stop(true);
         this.mode = 'pinch';
@@ -904,17 +927,20 @@
       this.startX = cx;
       this.startCursor = state.cursorPos;
 
-      // 1. Check tail pulling bar on selected clip when cut/split exists
-      const tail = this.hitTailBar(x, y, rect);
-      if (tail) {
-        this.mode = 'tail';
-        this.segId = tail.id;
-        this.startEnd = tail.end;
+      const pullHit = this.hitPullBar(x, y, rect);
+      if (pullHit) {
+        this.segId = pullHit.seg.id;
+        if (pullHit.edge === 'left') {
+          this.mode = 'pull-left';
+          this.startEdgeTime = pullHit.seg.start;
+        } else {
+          this.mode = 'pull-right';
+          this.startEdgeTime = pullHit.seg.end;
+        }
         waveBox.classList.add('dragging');
         return;
       }
 
-      // 2. Check clip hit: once selected, holding enables dragging only (no extend/extract)
       const clip = this.hitClip(x, y, rect);
       if (clip) {
         state.selectedSegId = clip.id;
@@ -935,18 +961,25 @@
       const rect = waveCanvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const dx = cx - this.startX;
-      const { totalDur, secPerPx } = TimelineMod.getMetrics(rect.width);
+      const { secPerPx } = TimelineMod.getMetrics(rect.width);
 
-      if (this.mode === 'tail') {
+      if (this.mode === 'pull-left') {
         const seg = state.segments.find(s => s.id === this.segId);
         if (!seg) return;
-        const maxPull = TimelineMod.getCutPullLimit(seg);
-        seg.end = Math.max(seg.start + 0.05, Math.min(maxPull, totalDur, this.startEnd + dx * secPerPx));
+        const { minStart } = TimelineMod.getPullBounds(seg);
+        seg.start = Math.max(minStart, Math.min(seg.end - 0.05, this.startEdgeTime + dx * secPerPx));
+        MarkerMod.syncWithSeg(seg);
+        TimelineMod.renderCards();
+        TimelineMod.draw();
+      } else if (this.mode === 'pull-right') {
+        const seg = state.segments.find(s => s.id === this.segId);
+        if (!seg) return;
+        const { maxEnd } = TimelineMod.getPullBounds(seg);
+        seg.end = Math.max(seg.start + 0.05, Math.min(maxEnd, this.startEdgeTime + dx * secPerPx));
         MarkerMod.syncWithSeg(seg);
         TimelineMod.renderCards();
         TimelineMod.draw();
       } else if (this.mode === 'layer') {
-        // Selected clip: dragging across layers & timeline only (clip start/end length stays fixed)
         const seg = state.segments.find(s => s.id === this.segId);
         if (seg && typeof cy === 'number') {
           const layerH = Math.max(1, (rect.height - RULER_H_CSS) / NUM_LAYERS);
@@ -957,11 +990,11 @@
             TimelineMod.renderCards();
           }
         }
-        state.cursorPos = Math.max(0, Math.min(totalDur, this.startCursor - dx * secPerPx));
+        state.cursorPos = Math.max(0, Math.min(state.sourceBuffer.duration, this.startCursor - dx * secPerPx));
         TimelineMod.updateReadouts();
         TimelineMod.draw();
       } else if (this.mode === 'wave') {
-        state.cursorPos = Math.max(0, Math.min(totalDur, this.startCursor - dx * secPerPx));
+        state.cursorPos = Math.max(0, Math.min(state.sourceBuffer.duration, this.startCursor - dx * secPerPx));
         TimelineMod.updateReadouts();
         TimelineMod.draw();
       }
@@ -985,7 +1018,7 @@
   // MODULE 4: SAFE STORAGE & WAV EXPORT
   // =========================================================================
   const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v3',
+    DB: 'Mp3SplitterEditorDB_v4',
     STORE: 'store',
 
     open() {
