@@ -156,7 +156,7 @@
     <canvas id="waveCanvas"></canvas>
   </div>
   <div class="wave-hint">
-    <span>2-finger pinch = Zoom • Hold clip = Drag only • Left & Right bars = Pull cut</span>
+    <span>Drag wave Left/Right • 2-finger pinch = Zoom • Pull Left/Right bars</span>
     <span id="zoomBadge" style="color:var(--wave);font-family:monospace;">1.0x</span>
   </div>
   <div class="meta-bar">
@@ -186,7 +186,7 @@
   <div class="seg-list" id="segList"></div>
 </div>
 
-<footer>created by paulm</footer>[span_2](start_span)[span_2](end_span)
+<footer>created by paulm</footer>
 
 <script>
 (() => {
@@ -320,7 +320,7 @@
 
     getPos() {
       if (!state.sourceBuffer) return 0;
-      if (DragMod.mode === 'wave' || DragMod.mode === 'layer') return state.cursorPos;
+      if (DragMod.mode && DragMod.mode !== 'pinch') return state.cursorPos;
       if (!state.isPlaying || !state.audioCtx) return state.cursorPos;
       return Math.min(state.sourceBuffer.duration, state.playStartPos + (state.audioCtx.currentTime - state.playStartCtx));
     },
@@ -451,7 +451,7 @@
   };
 
   // =========================================================================
-  // MODULE 3: TIMELINE, REAL CLIP WRAPPING & DUAL PULLING BARS
+  // MODULE 3: TIMELINE, CLIP WRAPPING & DUAL PULLING BARS
   // =========================================================================
   const TimelineMod = {
     getMetrics(cssW) {
@@ -463,21 +463,6 @@
       const viewStart = pos - centerCssX * secPerPx;
       const viewEnd = pos + (cssW - centerCssX) * secPerPx;
       return { totalDur, pos, pxPerSec, secPerPx, viewStart, viewEnd };
-    },
-
-    // Bounds for pulling left/right bars when split clips exist
-    getPullBounds(seg) {
-      const totalDur = state.sourceBuffer ? state.sourceBuffer.duration : 0;
-      const prevClip = state.segments
-        .filter(s => s.id !== seg.id && s.end <= seg.start + 0.02)
-        .sort((a, b) => b.end - a.end)[0];
-      const nextClip = state.segments
-        .filter(s => s.id !== seg.id && s.start >= seg.end - 0.02)
-        .sort((a, b) => a.start - b.start)[0];
-
-      const minStart = prevClip ? prevClip.end : 0;
-      const maxEnd = nextClip ? nextClip.start : totalDur;
-      return { minStart, maxEnd };
     },
 
     splitAtCenter() {
@@ -606,7 +591,6 @@
 
       wctx.clearRect(0, 0, w, h);
 
-      // Ruler
       wctx.fillStyle = '#0e131b';
       wctx.fillRect(0, 0, w, rulerH);
       wctx.strokeStyle = 'rgba(255,255,255,0.12)';
@@ -657,7 +641,6 @@
         const laneTop = Math.round(rulerH + lIdx * layerH + 4 * dpr);
         const laneH = Math.round(layerH - 8 * dpr);
 
-        // True un-clamped clip pixel coordinates (moves with wave scroll!)
         const rawX1 = ((seg.start - viewStart) / secPerPx) * dpr;
         const rawX2 = ((seg.end - viewStart) / secPerPx) * dpr;
         if (rawX2 < -60 * dpr || rawX1 > w + 60 * dpr) return;
@@ -683,7 +666,6 @@
           wctx.fillText(seg.name, drawX1 + 6 * dpr, laneTop + 11 * dpr);
         }
 
-        // True selection wrap & BOTH left + right pulling bars (moves with wave, never stuck on frame)
         if (isSel) {
           const boxW = Math.max(4 * dpr, rawX2 - rawX1);
           wctx.strokeStyle = '#ffffff';
@@ -691,21 +673,19 @@
           wctx.strokeRect(rawX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, boxW - 2 * dpr), laneH - 2 * dpr);
 
           if (hasCut) {
-            const barW = Math.round(12 * dpr);
+            const barW = Math.round(14 * dpr);
             const gripH = Math.round(14 * dpr);
             const gripY = Math.round(laneTop + laneH * 0.5 - gripH * 0.5);
 
-            // Left pulling bar
             wctx.fillStyle = '#ffab00';
             wctx.fillRect(rawX1, laneTop, barW, laneH);
             wctx.fillStyle = '#080b10';
-            wctx.fillRect(rawX1 + Math.round(5 * dpr), gripY, Math.round(2 * dpr), gripH);
+            wctx.fillRect(rawX1 + Math.round(6 * dpr), gripY, Math.round(2 * dpr), gripH);
 
-            // Right pulling bar
             wctx.fillStyle = '#ffab00';
             wctx.fillRect(rawX2 - barW, laneTop, barW, laneH);
             wctx.fillStyle = '#080b10';
-            wctx.fillRect(rawX2 - Math.round(7 * dpr), gripY, Math.round(2 * dpr), gripH);
+            wctx.fillRect(rawX2 - Math.round(8 * dpr), gripY, Math.round(2 * dpr), gripH);
           }
         }
       });
@@ -839,10 +819,10 @@
   };
 
   // =========================================================================
-  // DRAG & 2-FINGER PINCH ZOOM MODULE
+  // DRAG & 2-FINGER PINCH ZOOM MODULE (Pointer + Touch unified)
   // =========================================================================
   const DragMod = {
-    mode: null, // null | 'pinch' | 'pull-left' | 'pull-right' | 'layer' | 'wave'
+    mode: null, // null | 'pinch' | 'pull-left' | 'pull-right' | 'wave'
     segId: null,
     startX: 0,
     startCursor: 0,
@@ -850,6 +830,7 @@
     pinchStartDist: 0,
     pinchStartZoom: 1.0,
     wasPlaying: false,
+    touchHandled: false,
 
     getTouchDist(t1, t2) {
       return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
@@ -867,7 +848,7 @@
 
       const leftX = (sel.start - viewStart) / secPerPx;
       const rightX = (sel.end - viewStart) / secPerPx;
-      const hitPad = 22;
+      const hitPad = 26;
 
       if (Math.abs(cssX - leftX) <= hitPad) return { seg: sel, edge: 'left' };
       if (Math.abs(cssX - rightX) <= hitPad) return { seg: sel, edge: 'right' };
@@ -886,6 +867,7 @@
     onTouchStart(e) {
       if (!state.sourceBuffer || e.touches.length === 0) return;
       e.preventDefault();
+      this.touchHandled = true;
 
       if (e.touches.length >= 2) {
         if (state.isPlaying) AudioMod.stop(true);
@@ -941,15 +923,14 @@
         return;
       }
 
+      // If tapping inside a clip, select it & switch layer if dragged vertically,
+      // while ALWAYS letting horizontal drag move the wave/timeline freely left & right
       const clip = this.hitClip(x, y, rect);
       if (clip) {
         state.selectedSegId = clip.id;
-        this.mode = 'layer';
-        this.segId = clip.id;
-      } else {
-        this.mode = 'wave';
-        this.segId = null;
       }
+      this.mode = 'wave';
+      this.segId = clip ? clip.id : null;
 
       waveBox.classList.add('dragging');
       TimelineMod.refreshAll();
@@ -961,40 +942,38 @@
       const rect = waveCanvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const dx = cx - this.startX;
-      const { secPerPx } = TimelineMod.getMetrics(rect.width);
+      const { totalDur, secPerPx } = TimelineMod.getMetrics(rect.width);
 
       if (this.mode === 'pull-left') {
         const seg = state.segments.find(s => s.id === this.segId);
         if (!seg) return;
-        const { minStart } = TimelineMod.getPullBounds(seg);
-        seg.start = Math.max(minStart, Math.min(seg.end - 0.05, this.startEdgeTime + dx * secPerPx));
+        seg.start = Math.max(0, Math.min(seg.end - 0.05, this.startEdgeTime + dx * secPerPx));
         MarkerMod.syncWithSeg(seg);
         TimelineMod.renderCards();
         TimelineMod.draw();
       } else if (this.mode === 'pull-right') {
         const seg = state.segments.find(s => s.id === this.segId);
         if (!seg) return;
-        const { maxEnd } = TimelineMod.getPullBounds(seg);
-        seg.end = Math.max(seg.start + 0.05, Math.min(maxEnd, this.startEdgeTime + dx * secPerPx));
+        seg.end = Math.max(seg.start + 0.05, Math.min(totalDur, this.startEdgeTime + dx * secPerPx));
         MarkerMod.syncWithSeg(seg);
         TimelineMod.renderCards();
         TimelineMod.draw();
-      } else if (this.mode === 'layer') {
-        const seg = state.segments.find(s => s.id === this.segId);
-        if (seg && typeof cy === 'number') {
-          const layerH = Math.max(1, (rect.height - RULER_H_CSS) / NUM_LAYERS);
-          const nextL = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cy - rect.top - RULER_H_CSS) / layerH)));
-          if (seg.layer !== nextL) {
-            seg.layer = nextL;
-            MarkerMod.syncWithSeg(seg);
-            TimelineMod.renderCards();
+      } else if (this.mode === 'wave') {
+        // Vertical drag on a clip switches its layer L1-L3
+        if (this.segId && typeof cy === 'number') {
+          const seg = state.segments.find(s => s.id === this.segId);
+          if (seg) {
+            const layerH = Math.max(1, (rect.height - RULER_H_CSS) / NUM_LAYERS);
+            const nextL = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cy - rect.top - RULER_H_CSS) / layerH)));
+            if (seg.layer !== nextL) {
+              seg.layer = nextL;
+              MarkerMod.syncWithSeg(seg);
+              TimelineMod.renderCards();
+            }
           }
         }
-        state.cursorPos = Math.max(0, Math.min(state.sourceBuffer.duration, this.startCursor - dx * secPerPx));
-        TimelineMod.updateReadouts();
-        TimelineMod.draw();
-      } else if (this.mode === 'wave') {
-        state.cursorPos = Math.max(0, Math.min(state.sourceBuffer.duration, this.startCursor - dx * secPerPx));
+        // Horizontal drag moves the whole wave/timeline freely left & right
+        state.cursorPos = Math.max(0, Math.min(totalDur, this.startCursor - dx * secPerPx));
         TimelineMod.updateReadouts();
         TimelineMod.draw();
       }
@@ -1011,6 +990,7 @@
       StorageMod.save(false);
       if (prev === 'wave' && this.wasPlaying) AudioMod.play(state.cursorPos, state.sourceBuffer.duration);
       this.wasPlaying = false;
+      setTimeout(() => { this.touchHandled = false; }, 120);
     }
   };
 
@@ -1018,7 +998,7 @@
   // MODULE 4: SAFE STORAGE & WAV EXPORT
   // =========================================================================
   const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v4',
+    DB: 'Mp3SplitterEditorDB_v5',
     STORE: 'store',
 
     open() {
@@ -1177,9 +1157,9 @@
   waveCanvas.addEventListener('touchstart', (e) => DragMod.onTouchStart(e), { passive: false });
   waveCanvas.addEventListener('touchmove', (e) => DragMod.onTouchMove(e), { passive: false });
   waveCanvas.addEventListener('touchend', () => { if (DragMod.mode) DragMod.onEnd(); });
-  waveCanvas.addEventListener('mousedown', (e) => { if (e.button === 0) DragMod.onSingleStart(e.clientX, e.clientY); });
-  window.addEventListener('mousemove', (e) => { if (DragMod.mode && DragMod.mode !== 'pinch') DragMod.onSingleMove(e.clientX, e.clientY); });
-  window.addEventListener('mouseup', () => { if (DragMod.mode && DragMod.mode !== 'pinch') DragMod.onEnd(); });
+  waveCanvas.addEventListener('mousedown', (e) => { if (e.button === 0 && !DragMod.touchHandled) DragMod.onSingleStart(e.clientX, e.clientY); });
+  window.addEventListener('mousemove', (e) => { if (DragMod.mode && DragMod.mode !== 'pinch' && !DragMod.touchHandled) DragMod.onSingleMove(e.clientX, e.clientY); });
+  window.addEventListener('mouseup', () => { if (DragMod.mode && DragMod.mode !== 'pinch' && !DragMod.touchHandled) DragMod.onEnd(); });
 
   function tick() {
     if (state.isPlaying) {
