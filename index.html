@@ -6,17 +6,18 @@
 <title>Audio Splitter & Editor</title>
 <style>
   :root {
-    --bg: #0d1117;
-    --card: #161b22;
-    --border: #30363d;
-    --text: #f0f6fc;
-    --muted: #8b949e;
+    --bg: #0b0e13;
+    --card: #131820;
+    --border: #262f3d;
+    --text: #f3f6fa;
+    --muted: #8b95a5;
     --accent: #00e676;
     --accent-dim: rgba(0, 230, 118, 0.14);
-    --wave: #38bdf8;
+    --clip-bg: #114b5f;
+    --clip-sel: #16697a;
+    --wave: #48cae4;
     --warn: #ffab00;
     --danger: #ff5252;
-    --marker: #ffffff;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
@@ -32,7 +33,7 @@
   h1 { font-size: 1.05rem; margin: 0; color: var(--accent); letter-spacing: 0.4px; }
   .status-pill {
     font-size: 0.72rem; padding: 3px 8px; border-radius: 12px;
-    background: #21262d; color: var(--muted); border: 1px solid var(--border);
+    background: #1c222d; color: var(--muted); border: 1px solid var(--border);
   }
   .panel {
     background: var(--card); border: 1px solid var(--border);
@@ -40,7 +41,7 @@
   }
   .storage-notif {
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(72, 202, 228, 0.1); border: 1px solid rgba(72, 202, 228, 0.4);
     border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; font-size: 0.78rem;
   }
   .storage-notif.granted {
@@ -51,7 +52,7 @@
   }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .btn {
-    background: #21262d; color: var(--text); border: 1px solid var(--border);
+    background: #1c222d; color: var(--text); border: 1px solid var(--border);
     border-radius: 8px; padding: 9px 11px; font-size: 0.82rem; font-weight: 600;
     cursor: pointer; text-align: center; transition: 0.1s;
   }
@@ -68,12 +69,12 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .wave-box {
-    position: relative; width: 100%; height: 185px;
-    background: #090c10; border: 1px solid var(--border);
+    position: relative; width: 100%; height: 196px;
+    background: #080b10; border: 1px solid var(--border);
     border-radius: 8px; overflow: hidden;
     touch-action: none; cursor: grab;
   }
-  .wave-box.dragging { cursor: grabbing; border-color: var(--accent); }
+  .wave-box.dragging { cursor: grabbing; border-color: #ffffff; }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   .wave-hint {
     font-size: 0.7rem; color: var(--muted); margin-top: 5px;
@@ -176,8 +177,8 @@
     <canvas id="waveCanvas"></canvas>
   </div>
   <div class="wave-hint">
-    <span>Drag wave • Drag clip across layers • Drag tail ] to exact ◆ mark spot</span>
-    <span id="selectedClipBadge" style="color:var(--accent);">Selected: None</span>
+    <span>Timeline scroll • Select clip to wrap • Drag clip layers • Drag tail to ◆ mark</span>
+    <span id="selectedClipBadge" style="color:#ffffff;">Selected: None</span>
   </div>
   <div class="meta-bar">
     <span id="timeReadout">00:00.00 / 00:00.00</span>
@@ -190,9 +191,8 @@
     <button class="btn btn-sm" id="zoomBtn" type="button">Zoom: 1x</button>
   </div>
 
-  <!-- Diamond Marker: attached to exact wave time; appears when split clip / tail reaches its exact spot -->
   <div class="marker-bar">
-    <span class="marker-pill" id="markerStatusPill" title="Tap to jump wave to diamond marker">◆ MARKER: NONE</span>
+    <span class="marker-pill" id="markerStatusPill" title="Tap to jump timeline to marker">◆ MARKER: NONE</span>
     <div style="display:flex; gap:5px;">
       <button class="btn btn-marker btn-sm" id="markerBtn" type="button">◆ Marker</button>
       <button class="btn btn-danger btn-sm" id="removeMarkerBtn" type="button" style="display:none;">✕ Remove</button>
@@ -202,22 +202,23 @@
 
 <div class="panel" style="flex:1;">
   <div class="row" style="justify-content:space-between; margin-bottom:8px;">
-    <strong style="font-size:0.85rem;">SPLIT CLIPS & LAYERS</strong>
+    <strong style="font-size:0.85rem;">TIMELINE CLIPS & LAYERS</strong>
     <button class="btn btn-blue btn-sm" id="exportAllBtn" type="button">⬇ Export All WAV</button>
   </div>
   <div class="seg-list" id="segList"></div>
 </div>
 
-<footer>created by paulm</footer>
+<footer>created by paulm</footer>[span_2](start_span)[span_2](end_span)
 
 <script>
 (() => {
   const NUM_LAYERS = 3;
+  const RULER_H_CSS = 22;
 
   let audioCtx = null;
   let sourceBuffer = null;
   let rawArrayBuffer = null;
-  let currentFileName = 'Untitled Track';
+  let currentFileName = 'Extracted audio';
   let activeSource = null;
   let isPlaying = false;
   let playStartCtx = 0;
@@ -272,7 +273,7 @@
 
   function updateSelectedBadge() {
     const sel = segments.find(s => s.id === selectedSegId);
-    selectedClipBadge.textContent = sel ? `Selected: ${sel.name} (L${(sel.layer || 0) + 1})` : 'Selected: None';
+    selectedClipBadge.textContent = sel ? `Selected: ${sel.name} [L${(sel.layer || 0) + 1}]` : 'Selected: None';
   }
 
   function isSegCoveringMarker(seg) {
@@ -417,7 +418,7 @@
   async function loadAudioFileObject(file) {
     if (!file) return;
     stopPlayback(false);
-    currentFileName = file.name || 'Selected Audio.mp3';
+    currentFileName = file.name || 'Extracted audio';
     fileNameEl.textContent = 'Reading ' + currentFileName + '...';
     try {
       const arrBuf = await file.arrayBuffer();
@@ -446,7 +447,7 @@
     if (createDefaultClip) {
       segments = [{
         id: uid(),
-        name: 'Full Track',
+        name: 'Extracted audio 1',
         start: 0,
         end: sourceBuffer.duration,
         layer: 0,
@@ -585,7 +586,7 @@
       idx = segments.findIndex(s => pos > s.start + 0.02 && pos < s.end - 0.02);
     }
     if (idx === -1) {
-      setStorageBanner('error', `Scroll wave inside a clip range (${fmtTime(pos)}) before pressing Split Here.`);
+      setStorageBanner('error', `Scroll timeline inside a clip range (${fmtTime(pos)}) before pressing Split Here.`);
       return;
     }
 
@@ -596,14 +597,14 @@
     const partA = {
       ...target,
       id: uid(),
-      name: `${target.name} L${baseLayer + 1}`,
+      name: `Extracted audio ${segments.length + 1}`,
       end: pos,
       layer: baseLayer
     };
     const partB = {
       ...target,
       id: uid(),
-      name: `${target.name} L${nextLayer + 1}`,
+      name: `Extracted audio ${segments.length + 2}`,
       start: pos,
       layer: nextLayer
     };
@@ -613,7 +614,7 @@
     updateSelectedBadge();
     syncMarkerRevealWithSeg(partA);
     syncMarkerRevealWithSeg(partB);
-    setStorageBanner('granted', `Split at ${fmtTime(pos)}. Drag clip across layers or drag tail ] to ◆ mark area.`);
+    setStorageBanner('granted', `Split at ${fmtTime(pos)}. Drag clip across layers or drag tail to ◆ mark area.`);
     autoSave(false);
     renderSegments();
     updateReadouts();
@@ -637,7 +638,7 @@
     const b = segments[index + 1];
     const merged = {
       id: uid(),
-      name: `${a.name} + ${b.name}`,
+      name: `${a.name}`,
       start: Math.min(a.start, b.start),
       end: Math.max(a.end, b.end),
       layer: a.layer || 0,
@@ -857,7 +858,7 @@
 
   exportProjectBtn.onclick = () => {
     const payload = JSON.stringify({
-      app: 'MP3 Splitter & Editor by paulm',
+      app: 'MP3 Splitter & Editor by paulm',[span_3](start_span)[span_3](end_span)
       fileName: currentFileName,
       segments,
       waveMarker
@@ -901,9 +902,9 @@
     return { totalDur, pos, visibleDur, secPerPx, centerCssX, viewStart, viewEnd };
   }
 
-  // Draws diamond (◆) at exact marker time position on the wave
+  // Draws diamond (◆) at exact marker time position
   function drawDiamondAt(mx, centerY, dpr, active) {
-    const r = (active ? 8 : 6) * dpr;
+    const r = (active ? 8 : 6.5) * dpr;
     wctx.save();
     wctx.fillStyle = active ? '#ffffff' : 'rgba(255, 255, 255, 0.45)';
     wctx.strokeStyle = active ? '#00e676' : '#e879f9';
@@ -919,6 +920,36 @@
     wctx.restore();
   }
 
+  // Clean, pixel-aligned waveform rendered ONLY inside each clip block
+  function drawClipWaveBars(chan, sr, segStart, segEnd, xStartPx, xEndPx, laneTop, laneHeight, dpr, barColor) {
+    const stepPx = Math.max(2, Math.round(3 * dpr));
+    const barW = Math.max(1.5 * dpr, stepPx - 1 * dpr);
+    const midY = laneTop + laneHeight * 0.54;
+    const maxAmp = Math.max(4 * dpr, (laneHeight - 16 * dpr) * 0.44);
+
+    const startLoop = Math.max(0, Math.floor(xStartPx / stepPx) * stepPx);
+    const endLoop = Math.min(Math.ceil(xEndPx), Math.ceil(xStartPx + (xEndPx - xStartPx)));
+
+    wctx.fillStyle = barColor;
+    for (let px = startLoop; px < endLoop; px += stepPx) {
+      const t0 = segStart + ((px - xStartPx) / Math.max(1, xEndPx - xStartPx)) * (segEnd - segStart);
+      const t1 = Math.min(segEnd, t0 + ((segEnd - segStart) / Math.max(1, (xEndPx - xStartPx) / stepPx)));
+      const s0 = Math.max(0, Math.floor(t0 * sr));
+      const s1 = Math.min(chan.length, Math.ceil(t1 * sr));
+      if (s1 <= s0) continue;
+
+      let peak = 0;
+      const stride = Math.max(1, Math.floor((s1 - s0) / 8));
+      for (let j = s0; j < s1; j += stride) {
+        const mag = Math.abs(chan[j]);
+        if (mag > peak) peak = mag;
+      }
+      const bh = Math.max(2 * dpr, Math.min(maxAmp * 2, peak * maxAmp * 2));
+      const by = Math.round(midY - bh * 0.5);
+      wctx.fillRect(Math.round(px), by, Math.round(barW), Math.round(bh));
+    }
+  }
+
   function drawWave() {
     const dpr = window.devicePixelRatio || 1;
     const rect = waveCanvas.getBoundingClientRect();
@@ -929,131 +960,137 @@
     }
     const w = waveCanvas.width;
     const h = waveCanvas.height;
-    const centerX = w * 0.5;
-    const layerH = h / NUM_LAYERS;
+    const centerX = Math.round(w * 0.5);
+    const rulerH = Math.round(RULER_H_CSS * dpr);
+    const trackAreaH = h - rulerH;
+    const layerH = trackAreaH / NUM_LAYERS;
+
     wctx.clearRect(0, 0, w, h);
 
+    // 1. Timeline Ruler at Top
+    wctx.fillStyle = '#0e131b';
+    wctx.fillRect(0, 0, w, rulerH);
+    wctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    wctx.lineWidth = 1 * dpr;
+    wctx.beginPath(); wctx.moveTo(0, rulerH); wctx.lineTo(w, rulerH); wctx.stroke();
+
+    const { totalDur, viewStart, viewEnd, secPerPx } = getWaveMetrics(rect.width);
+
+    if (sourceBuffer) {
+      const tickStepSec = zoom >= 12 ? 0.5 : (zoom >= 4 ? 1 : 2);
+      const firstTick = Math.floor(viewStart / tickStepSec) * tickStepSec;
+      wctx.fillStyle = '#8b95a5';
+      wctx.font = `600 ${9.5 * dpr}px monospace`;
+      for (let t = firstTick; t <= viewEnd; t += tickStepSec) {
+        if (t < 0 || t > totalDur + tickStepSec) continue;
+        const tx = Math.round(((t - viewStart) / secPerPx) * dpr);
+        wctx.strokeStyle = 'rgba(255,255,255,0.18)';
+        wctx.beginPath(); wctx.moveTo(tx, rulerH - 6 * dpr); wctx.lineTo(tx, rulerH); wctx.stroke();
+        const mm = String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0');
+        const ss = String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0');
+        wctx.fillText(`${mm}:${ss}`, tx + 3 * dpr, rulerH - 8 * dpr);
+      }
+    }
+
+    // 2. Clean Layer Lanes (No background full-track wave clutter)
     for (let l = 0; l < NUM_LAYERS; l++) {
-      const yTop = l * layerH;
-      wctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      const yTop = Math.round(rulerH + l * layerH);
+      wctx.strokeStyle = 'rgba(255,255,255,0.06)';
       wctx.lineWidth = 1 * dpr;
       wctx.beginPath(); wctx.moveTo(0, yTop); wctx.lineTo(w, yTop); wctx.stroke();
 
-      wctx.fillStyle = 'rgba(255,255,255,0.25)';
+      wctx.fillStyle = 'rgba(255,255,255,0.22)';
       wctx.font = `bold ${9 * dpr}px sans-serif`;
-      wctx.fillText(`L${l + 1}`, 5 * dpr, yTop + 11 * dpr);
+      wctx.fillText(`L${l + 1}`, 6 * dpr, yTop + 12 * dpr);
     }
 
     if (!sourceBuffer) {
-      wctx.strokeStyle = '#ff5252';
+      wctx.strokeStyle = '#ffffff';
       wctx.lineWidth = 2 * dpr;
       wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
       return;
     }
 
-    const { totalDur, viewStart, viewEnd, secPerPx } = getWaveMetrics(rect.width);
     const chan = sourceBuffer.getChannelData(0);
     const sr = sourceBuffer.sampleRate;
 
-    // Background full wave
-    wctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-    for (let px = 0; px < w; px++) {
-      const tStart = viewStart + (px / dpr) * secPerPx;
-      if (tStart < 0 || tStart >= totalDur) continue;
-      const tEnd = Math.min(totalDur, tStart + secPerPx);
-      const sIdx = Math.max(0, Math.floor(tStart * sr));
-      const eIdx = Math.min(chan.length, Math.ceil(tEnd * sr));
-      if (eIdx <= sIdx) continue;
-      let min = 1, max = -1;
-      const stride = Math.max(1, Math.floor((eIdx - sIdx) / 5));
-      for (let j = sIdx; j < eIdx; j += stride) {
-        const v = chan[j];
-        if (v < min) min = v;
-        if (v > max) max = v;
-      }
-      const top = ((1 - max) * 0.5) * h;
-      const bot = ((1 - min) * 0.5) * h;
-      wctx.fillRect(px, top, Math.max(1, dpr * 0.8), Math.max(1.5 * dpr, bot - top));
-    }
-
-    // Split clips across layers + tail ']' handle
+    // 3. Draw Clip Blocks (Waveform only inside clip; wrapped when selected)
     segments.forEach((seg) => {
       const layerIdx = seg.layer || 0;
-      const laneTop = layerIdx * layerH + 2 * dpr;
-      const laneHeight = layerH - 4 * dpr;
-      const x1 = Math.max(0, ((seg.start - viewStart) / secPerPx) * dpr);
-      const x2 = Math.min(w, ((seg.end - viewStart) / secPerPx) * dpr);
+      const laneTop = Math.round(rulerH + layerIdx * layerH + 4 * dpr);
+      const laneHeight = Math.round(layerH - 8 * dpr);
+      const rawX1 = ((seg.start - viewStart) / secPerPx) * dpr;
+      const rawX2 = ((seg.end - viewStart) / secPerPx) * dpr;
+      const x1 = Math.max(0, rawX1);
+      const x2 = Math.min(w, rawX2);
       if (x2 <= x1) return;
 
       const isSel = seg.id === selectedSegId;
-      wctx.fillStyle = isSel ? 'rgba(0, 230, 118, 0.22)' : 'rgba(56, 189, 248, 0.18)';
+      wctx.fillStyle = isSel ? '#155e75' : '#0f3b4c';
       wctx.fillRect(x1, laneTop, x2 - x1, laneHeight);
 
-      wctx.strokeStyle = isSel ? '#00e676' : '#ffab00';
-      wctx.lineWidth = (isSel ? 2 : 1.3) * dpr;
-      wctx.strokeRect(x1, laneTop, x2 - x1, laneHeight);
+      // Clean pixel-aligned waveform inside clip
+      drawClipWaveBars(
+        chan, sr,
+        Math.max(seg.start, viewStart + (x1 / dpr) * secPerPx),
+        Math.min(seg.end, viewStart + (x2 / dpr) * secPerPx),
+        x1, x2, laneTop, laneHeight, dpr,
+        isSel ? '#67e8f9' : '#38bdf8'
+      );
 
-      wctx.fillStyle = isSel ? '#00e676' : '#38bdf8';
-      const pStart = Math.max(0, Math.floor(x1));
-      const pEnd = Math.min(w, Math.ceil(x2));
-      for (let px = pStart; px < pEnd; px++) {
-        const tStart = viewStart + (px / dpr) * secPerPx;
-        if (tStart < seg.start || tStart > seg.end) continue;
-        const tEnd = Math.min(seg.end, tStart + secPerPx);
-        const sIdx = Math.max(0, Math.floor(tStart * sr));
-        const eIdx = Math.min(chan.length, Math.ceil(tEnd * sr));
-        if (eIdx <= sIdx) continue;
-        let min = 1, max = -1;
-        const stride = Math.max(1, Math.floor((eIdx - sIdx) / 4));
-        for (let j = sIdx; j < eIdx; j += stride) {
-          const v = chan[j];
-          if (v < min) min = v;
-          if (v > max) max = v;
-        }
-        const midY = laneTop + laneHeight * 0.5;
-        const amp = (laneHeight * 0.42);
-        const wyTop = midY - Math.abs(max) * amp;
-        const wyBot = midY + Math.abs(min) * amp;
-        wctx.fillRect(px, wyTop, Math.max(1, dpr * 0.8), Math.max(1.5 * dpr, wyBot - wyTop));
-      }
-
-      if (seg.end >= viewStart && seg.end <= viewEnd) {
-        const rawEx = ((seg.end - viewStart) / secPerPx) * dpr;
-        wctx.fillStyle = isSel ? '#00e676' : '#ffab00';
-        wctx.fillRect(rawEx - 12 * dpr, laneTop + laneHeight - 14 * dpr, 12 * dpr, 14 * dpr);
-        wctx.fillStyle = '#000';
-        wctx.font = `bold ${10 * dpr}px sans-serif`;
-        wctx.fillText(']', rawEx - 9 * dpr, laneTop + laneHeight - 3 * dpr);
-      }
-
-      wctx.fillStyle = isSel ? '#00e676' : '#f0f6fc';
+      // Clip title label at top-left of clip
+      wctx.fillStyle = isSel ? '#ffffff' : 'rgba(243,246,250,0.85)';
       wctx.font = `bold ${9.5 * dpr}px sans-serif`;
-      wctx.fillText(seg.name, x1 + 4 * dpr, laneTop + 11 * dpr);
+      wctx.fillText(seg.name, x1 + 6 * dpr, laneTop + 11 * dpr);
+
+      // Selection wrap frame [ ... ] when selected
+      if (isSel) {
+        wctx.strokeStyle = '#ffffff';
+        wctx.lineWidth = 2 * dpr;
+        wctx.strokeRect(x1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, x2 - x1 - 2 * dpr), laneHeight - 2 * dpr);
+
+        const capW = Math.round(10 * dpr);
+        wctx.fillStyle = '#ffffff';
+        // Left & Right wrap handles
+        wctx.fillRect(x1, laneTop, capW, laneHeight);
+        wctx.fillRect(x2 - capW, laneTop, capW, laneHeight);
+
+        // Grip ticks inside white wrap bars
+        wctx.fillStyle = '#080b10';
+        const gripY = Math.round(laneTop + laneHeight * 0.5 - 6 * dpr);
+        wctx.fillRect(x1 + Math.round(4 * dpr), gripY, Math.round(2 * dpr), Math.round(12 * dpr));
+        wctx.fillRect(x2 - Math.round(6 * dpr), gripY, Math.round(2 * dpr), Math.round(12 * dpr));
+      }
     });
 
-    // Diamond marker appears at exact marker spot on wave when clip/tail reaches it or revealed
+    // 4. Diamond Marker at exact marker spot when revealed or covered by clip/tail
     if (waveMarker && waveMarker.time >= viewStart && waveMarker.time <= viewEnd) {
       const mx = ((waveMarker.time - viewStart) / secPerPx) * dpr;
       const active = shouldDiamondAppear();
-      drawDiamondAt(mx, h * 0.5, dpr, active);
+      const segAtMark = segments.find(s => isSegCoveringMarker(s));
+      const markLayer = segAtMark ? (segAtMark.layer || 0) : 1;
+      const markY = rulerH + markLayer * layerH + layerH * 0.5;
+      drawDiamondAt(mx, markY, dpr, active);
     }
 
-    // Fixed Center Line
-    wctx.strokeStyle = '#ff5252';
-    wctx.lineWidth = 2.2 * dpr;
+    // 5. Fixed Center Playhead Line (CapCut style white center bar)
+    wctx.strokeStyle = '#ffffff';
+    wctx.lineWidth = 2 * dpr;
     wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
   }
 
   function hitTestTailHandle(cssX, cssY, rect) {
     if (!sourceBuffer) return null;
+    if (cssY < RULER_H_CSS) return null;
     const { secPerPx, viewStart } = getWaveMetrics(rect.width);
-    const layerH = rect.height / NUM_LAYERS;
+    const trackH = rect.height - RULER_H_CSS;
+    const layerH = trackH / NUM_LAYERS;
     const hitRadius = 18;
 
     for (let i = segments.length - 1; i >= 0; i--) {
       const seg = segments[i];
       const layerIdx = seg.layer || 0;
-      const laneTop = layerIdx * layerH;
+      const laneTop = RULER_H_CSS + layerIdx * layerH;
       const laneBot = laneTop + layerH;
       const endX = (seg.end - viewStart) / secPerPx;
       if (Math.abs(cssX - endX) <= hitRadius && cssY >= laneTop && cssY <= laneBot) {
@@ -1065,9 +1102,11 @@
 
   function hitTestClipInLayer(cssX, cssY, rect) {
     if (!sourceBuffer) return null;
+    if (cssY < RULER_H_CSS) return null;
     const { secPerPx, viewStart } = getWaveMetrics(rect.width);
     const t = viewStart + cssX * secPerPx;
-    const layerIdx = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cssY / rect.height) * NUM_LAYERS)));
+    const trackH = rect.height - RULER_H_CSS;
+    const layerIdx = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor(((cssY - RULER_H_CSS) / trackH) * NUM_LAYERS)));
     return segments.find(s => (s.layer || 0) === layerIdx && t >= s.start && t <= s.end) || null;
   }
 
@@ -1135,7 +1174,8 @@
       const seg = segments.find(s => s.id === dragSegId);
       if (seg && typeof clientY === 'number') {
         const cssY = clientY - rect.top;
-        const targetLayer = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cssY / rect.height) * NUM_LAYERS)));
+        const trackH = Math.max(1, rect.height - RULER_H_CSS);
+        const targetLayer = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor(((cssY - RULER_H_CSS) / trackH) * NUM_LAYERS)));
         if (seg.layer !== targetLayer) {
           seg.layer = targetLayer;
           syncMarkerRevealWithSeg(seg);
