@@ -156,7 +156,7 @@
     <canvas id="waveCanvas"></canvas>
   </div>
   <div class="wave-hint">
-    <span>Empty space = Scroll • Hold wave = Move clip • Pull bars = Kiss magnet</span>
+    <span>Empty = Unselect/Scroll • Hold wave = Move whole • Pull bars = Tail</span>
     <span id="zoomBadge" style="color:var(--wave);font-family:monospace;">1.0x</span>
   </div>
   <div class="meta-bar">
@@ -193,8 +193,9 @@
   const NUM_LAYERS = 3;
   const RULER_H_CSS = 22;
   const BASE_PX_PER_SEC = 52;
-  const MAGNET_CATCH_SEC = 0.11;
-  const MAGNET_BREAK_SEC = 0.24;
+  // Light magnet so user can freely position near tails
+  const MAGNET_CATCH_SEC = 0.035;
+  const MAGNET_BREAK_SEC = 0.065;
 
   const state = {
     audioCtx: null,
@@ -209,9 +210,9 @@
     activePlayingSegId: null,
     selectedSegId: null,
     zoom: 1.0,
-    segments: [],
+    segments: [], // { id, name, start, end, offset, layer, gain, fadeIn, fadeOut }
     waveMarker: null,
-    kissGlow: null // { time, layer, alpha, label }
+    kissGlow: null
   };
 
   const notifBox = document.getElementById('notifBox');
@@ -257,8 +258,18 @@
   function triggerKissEffect(time, layer, label = 'KISS') {
     state.kissGlow = { time, layer: layer || 0, alpha: 1.0, label };
     if (navigator.vibrate) {
-      try { navigator.vibrate([22, 12, 22]); } catch (_) {}
+      try { navigator.vibrate(14); } catch (_) {}
     }
+  }
+
+  // Timeline placement of a segment block: [placeStart, placeEnd]
+  function getPlacedRange(seg) {
+    const off = seg.offset || 0;
+    return {
+      placeStart: seg.start + off,
+      placeEnd: seg.end + off,
+      dur: Math.max(0.05, seg.end - seg.start)
+    };
   }
 
   // =========================================================================
@@ -315,6 +326,7 @@
           name: 'Extracted audio 1',
           start: 0,
           end: state.sourceBuffer.duration,
+          offset: 0,
           layer: 0,
           gain: 1.0,
           fadeIn: 0,
@@ -355,8 +367,11 @@
       if (!state.sourceBuffer) return;
       this.stop(false);
       const ctx = this.getCtx();
-      const s0 = Math.max(0, Math.min(state.sourceBuffer.duration - 0.01, startSec));
-      const s1 = Math.max(s0 + 0.01, Math.min(state.sourceBuffer.duration, endSec || state.sourceBuffer.duration));
+      const off = seg ? (seg.offset || 0) : 0;
+      const rawStart = seg ? seg.start : (startSec - off);
+      const rawEnd = seg ? seg.end : (endSec - off);
+      const s0 = Math.max(0, Math.min(state.sourceBuffer.duration - 0.01, rawStart));
+      const s1 = Math.max(s0 + 0.01, Math.min(state.sourceBuffer.duration, rawEnd || state.sourceBuffer.duration));
       const dur = s1 - s0;
 
       const src = ctx.createBufferSource();
@@ -386,12 +401,12 @@
       state.activeSource = src;
       state.isPlaying = true;
       state.playStartCtx = now;
-      state.playStartPos = s0;
+      state.playStartPos = s0 + off;
       state.activePlayingSegId = seg ? seg.id : null;
 
       src.onended = () => {
         if (state.activeSource === src) {
-          state.cursorPos = s1;
+          state.cursorPos = s1 + off;
           state.isPlaying = false;
           state.activePlayingSegId = null;
           TimelineMod.refreshAll();
@@ -402,13 +417,14 @@
   };
 
   // =========================================================================
-  // MODULE 2: MARKER LOGIC
+  // MODULE 2: MARKER LOGIC (Pure visual marker; never blocks wave/tail/empty tap)
   // =========================================================================
   const MarkerMod = {
     isCoveredBySeg(seg) {
       if (!state.waveMarker || !seg) return false;
+      const { placeStart, placeEnd } = getPlacedRange(seg);
       const tol = 0.06;
-      return state.waveMarker.time >= seg.start - tol && state.waveMarker.time <= seg.end + tol;
+      return state.waveMarker.time >= placeStart - tol && state.waveMarker.time <= placeEnd + tol;
     },
 
     shouldAppearOnSeg(seg) {
@@ -425,7 +441,7 @@
       if (!state.sourceBuffer) return;
       const pos = AudioMod.getPos();
       const existed = !!state.waveMarker;
-      const covered = state.segments.some(s => pos >= s.start - 0.06 && pos <= s.end + 0.06);
+      const covered = state.segments.some(s => this.isCoveredBySeg({ ...s, start: pos, end: pos }));
       state.waveMarker = { time: pos, revealed: covered || state.segments.length > 1 };
       this.refreshUI();
       TimelineMod.renderCards();
@@ -469,7 +485,7 @@
   };
 
   // =========================================================================
-  // MODULE 3: TIMELINE, NO-OVERLAP COLLISION, KISS MAGNET & GLOW
+  // MODULE 3: TIMELINE, WHOLE-WAVE MOVE, NO-OVERLAP & LIGHT MAGNET
   // =========================================================================
   const TimelineMod = {
     getMetrics(cssW) {
@@ -483,57 +499,54 @@
       return { totalDur, pos, pxPerSec, secPerPx, viewStart, viewEnd };
     },
 
-    // Prevent overlapping with other clips on the same layer or across timeline
-    preventOverlapInterval(start, end, segId, layer) {
-      const dur = Math.max(0.05, end - start);
+    // Prevent overlapping [placeStart, placeEnd] with other clips on the same layer
+    preventOverlapBlock(candStart, candEnd, segId, layer) {
+      const dur = Math.max(0.05, candEnd - candStart);
       const totalDur = state.sourceBuffer ? state.sourceBuffer.duration : 0;
-      let s = Math.max(0, Math.min(Math.max(0, totalDur - dur), start));
+      let s = Math.max(-totalDur, Math.min(totalDur * 2, candStart));
       let e = s + dur;
 
-      // Check neighbors on the same layer first
       const sameLayer = state.segments
         .filter(other => other.id !== segId && (other.layer || 0) === (layer || 0))
-        .sort((a, b) => a.start - b.start);
+        .map(other => ({ ...other, ...getPlacedRange(other) }))
+        .sort((a, b) => a.placeStart - b.placeStart);
 
       for (const other of sameLayer) {
-        const overlaps = s < other.end - 0.002 && e > other.start + 0.002;
+        const overlaps = s < other.placeEnd - 0.002 && e > other.placeStart + 0.002;
         if (overlaps) {
-          const midOther = (other.start + other.end) * 0.5;
+          const midOther = (other.placeStart + other.placeEnd) * 0.5;
           const midSelf = (s + e) * 0.5;
           if (midSelf <= midOther) {
-            e = other.start;
-            s = Math.max(0, e - dur);
+            e = other.placeStart;
+            s = e - dur;
           } else {
-            s = other.end;
-            e = Math.min(totalDur, s + dur);
+            s = other.placeEnd;
+            e = s + dur;
           }
         }
       }
-      return { start: s, end: e };
+      return { placeStart: s, placeEnd: e };
     },
 
-    // Strong magnet when tails kiss + re-snap steps at 0.03s and 0.05s when forced past
-    applyMagnetWithSteps(rawTime, anchorTime, segId, layer, tag) {
+    // Light magnet snap when kissing another clip's tail/edge, plus 0.03s / 0.05s re-kiss steps when forced
+    applyLightMagnet(rawTime, segId, layer, tag) {
       const others = state.segments.filter(s => s.id !== segId);
       const targets = [];
-      others.forEach(s => {
-        targets.push({ t: s.start, label: 'KISS' });
-        targets.push({ t: s.end, label: 'KISS' });
-        // Micro re-snap steps when forced past a tail
-        targets.push({ t: s.end + 0.03, label: '+0.03s KISS' });
-        targets.push({ t: s.end + 0.05, label: '+0.05s KISS' });
-        targets.push({ t: s.start - 0.03, label: '-0.03s KISS' });
-        targets.push({ t: s.start - 0.05, label: '-0.05s KISS' });
+      others.forEach((s) => {
+        const { placeStart, placeEnd } = getPlacedRange(s);
+        targets.push({ t: placeStart, label: 'KISS' });
+        targets.push({ t: placeEnd, label: 'KISS' });
+        targets.push({ t: placeEnd + 0.03, label: '+0.03s KISS' });
+        targets.push({ t: placeEnd + 0.05, label: '+0.05s KISS' });
+        targets.push({ t: placeStart - 0.03, label: '-0.03s KISS' });
+        targets.push({ t: placeStart - 0.05, label: '-0.05s KISS' });
       });
 
-      // If currently locked on a magnet target, allow pulling past if user forces beyond MAGNET_BREAK_SEC
       if (DragMod.magnetLock) {
         if (Math.abs(rawTime - DragMod.magnetLock.time) <= MAGNET_BREAK_SEC) {
           return DragMod.magnetLock.time;
-        } else {
-          // Broke free from magnet
-          DragMod.magnetLock = null;
         }
+        DragMod.magnetLock = null;
       }
 
       let best = null;
@@ -565,19 +578,29 @@
         return;
       }
       const pos = AudioMod.getPos();
-      let idx = state.segments.findIndex(s => s.id === state.selectedSegId && pos > s.start + 0.02 && pos < s.end - 0.02);
-      if (idx === -1) idx = state.segments.findIndex(s => pos > s.start + 0.02 && pos < s.end - 0.02);
+      let idx = state.segments.findIndex((s) => {
+        const { placeStart, placeEnd } = getPlacedRange(s);
+        return s.id === state.selectedSegId && pos > placeStart + 0.02 && pos < placeEnd - 0.02;
+      });
+      if (idx === -1) {
+        idx = state.segments.findIndex((s) => {
+          const { placeStart, placeEnd } = getPlacedRange(s);
+          return pos > placeStart + 0.02 && pos < placeEnd - 0.02;
+        });
+      }
       if (idx === -1) {
         notify('err', `Scroll inside a clip (${fmtTime(pos)}) before splitting.`);
         return;
       }
 
       const target = state.segments[idx];
+      const off = target.offset || 0;
+      const splitRaw = Math.max(target.start + 0.02, Math.min(target.end - 0.02, pos - off));
       const baseLayer = target.layer || 0;
       const nextLayer = (baseLayer + 1) % NUM_LAYERS;
 
-      const a = { ...target, id: uid(), name: 'Extracted audio 1', end: pos, layer: baseLayer };
-      const b = { ...target, id: uid(), name: 'Extracted audio 1', start: pos, layer: nextLayer };
+      const a = { ...target, id: uid(), name: 'Extracted audio 1', end: splitRaw, offset: off, layer: baseLayer };
+      const b = { ...target, id: uid(), name: 'Extracted audio 1', start: splitRaw, offset: off, layer: nextLayer };
 
       state.segments.splice(idx, 1, a, b);
       state.selectedSegId = b.id;
@@ -588,10 +611,10 @@
 
     setLayer(seg, layerIdx) {
       const nextL = Math.max(0, Math.min(NUM_LAYERS - 1, layerIdx));
-      const fixed = this.preventOverlapInterval(seg.start, seg.end, seg.id, nextL);
+      const { placeStart, placeEnd } = getPlacedRange(seg);
+      const fixed = this.preventOverlapBlock(placeStart, placeEnd, seg.id, nextL);
       seg.layer = nextL;
-      seg.start = fixed.start;
-      seg.end = fixed.end;
+      seg.offset = fixed.placeStart - seg.start;
       MarkerMod.syncWithSegments();
       this.refreshAll();
       StorageMod.save(false);
@@ -604,6 +627,7 @@
       const merged = {
         id: uid(), name: a.name,
         start: Math.min(a.start, b.start), end: Math.max(a.end, b.end),
+        offset: a.offset || 0,
         layer: a.layer || 0, gain: a.gain, fadeIn: a.fadeIn, fadeOut: b.fadeOut
       };
       state.segments.splice(idx, 2, merged);
@@ -627,20 +651,27 @@
       segCountReadout.textContent = `${state.segments.length} ${state.segments.length === 1 ? 'Clip' : 'Clips'}`;
     },
 
-    drawClipWave(chan, sr, s0Sec, s1Sec, x0, x1, laneTop, laneH, dpr, color) {
+    // Draws the whole clip waveform block shifted by seg.offset
+    drawClipWaveBlock(chan, sr, seg, x0, x1, laneTop, laneH, dpr, color) {
+      const off = seg.offset || 0;
+      const placeStart = seg.start + off;
+      const placeEnd = seg.end + off;
       const step = Math.max(2, Math.round(3 * dpr));
       const bw = Math.max(1.5 * dpr, step - 1 * dpr);
       const midY = laneTop + laneH * 0.54;
       const maxAmp = Math.max(4 * dpr, (laneH - 16 * dpr) * 0.44);
-      const spanW = Math.max(1, x1 - x0);
-      const spanT = Math.max(0.001, s1Sec - s0Sec);
+      const { viewStart, secPerPx } = this.getMetrics(waveCanvas.clientWidth || 320);
 
       wctx.fillStyle = color;
       for (let px = Math.floor(x0 / step) * step; px < Math.ceil(x1); px += step) {
-        const tA = s0Sec + ((px - x0) / spanW) * spanT;
-        const tB = Math.min(s1Sec, tA + (step / spanW) * spanT);
-        const i0 = Math.max(0, Math.floor(tA * sr));
-        const i1 = Math.min(chan.length, Math.ceil(tB * sr));
+        const tPlaceA = viewStart + (px / dpr) * secPerPx;
+        const tPlaceB = viewStart + ((px + step) / dpr) * secPerPx;
+        if (tPlaceB < placeStart || tPlaceA > placeEnd) continue;
+
+        const rawA = Math.max(seg.start, tPlaceA - off);
+        const rawB = Math.min(seg.end, tPlaceB - off);
+        const i0 = Math.max(0, Math.floor(rawA * sr));
+        const i1 = Math.min(chan.length, Math.ceil(rawB * sr));
         if (i1 <= i0) continue;
 
         let peak = 0;
@@ -675,23 +706,23 @@
       const a = Math.max(0, Math.min(1, glow.alpha));
       if (a <= 0.02) return;
       wctx.save();
-      const grad = wctx.createRadialGradient(kx, laneTop + laneH * 0.5, 1 * dpr, kx, laneTop + laneH * 0.5, 28 * dpr);
-      grad.addColorStop(0, `rgba(255, 255, 255, ${0.95 * a})`);
-      grad.addColorStop(0.45, `rgba(0, 230, 118, ${0.75 * a})`);
+      const grad = wctx.createRadialGradient(kx, laneTop + laneH * 0.5, 1 * dpr, kx, laneTop + laneH * 0.5, 24 * dpr);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${0.9 * a})`);
+      grad.addColorStop(0.5, `rgba(0, 230, 118, ${0.65 * a})`);
       grad.addColorStop(1, 'rgba(0, 230, 118, 0)');
       wctx.fillStyle = grad;
-      wctx.fillRect(kx - 28 * dpr, laneTop - 6 * dpr, 56 * dpr, laneH + 12 * dpr);
+      wctx.fillRect(kx - 24 * dpr, laneTop - 4 * dpr, 48 * dpr, laneH + 8 * dpr);
 
       wctx.strokeStyle = `rgba(255, 255, 255, ${a})`;
-      wctx.lineWidth = 3 * dpr;
+      wctx.lineWidth = 2.5 * dpr;
       wctx.beginPath();
-      wctx.moveTo(kx, laneTop - 4 * dpr);
-      wctx.lineTo(kx, laneTop + laneH + 4 * dpr);
+      wctx.moveTo(kx, laneTop - 2 * dpr);
+      wctx.lineTo(kx, laneTop + laneH + 2 * dpr);
       wctx.stroke();
 
       wctx.fillStyle = `rgba(0, 230, 118, ${a})`;
-      wctx.font = `bold ${9 * dpr}px monospace`;
-      wctx.fillText(glow.label, kx + 5 * dpr, laneTop + 10 * dpr);
+      wctx.font = `bold ${8.5 * dpr}px monospace`;
+      wctx.fillText(glow.label, kx + 4 * dpr, laneTop + 10 * dpr);
       wctx.restore();
     },
 
@@ -761,9 +792,10 @@
         const lIdx = seg.layer || 0;
         const laneTop = Math.round(rulerH + lIdx * layerH + 4 * dpr);
         const laneH = Math.round(layerH - 8 * dpr);
+        const { placeStart, placeEnd } = getPlacedRange(seg);
 
-        const rawX1 = ((seg.start - viewStart) / secPerPx) * dpr;
-        const rawX2 = ((seg.end - viewStart) / secPerPx) * dpr;
+        const rawX1 = ((placeStart - viewStart) / secPerPx) * dpr;
+        const rawX2 = ((placeEnd - viewStart) / secPerPx) * dpr;
         if (rawX2 < -60 * dpr || rawX1 > w + 60 * dpr) return;
 
         const drawX1 = Math.max(0, rawX1);
@@ -774,11 +806,8 @@
           wctx.fillStyle = isSel ? '#155e75' : '#0f3b4c';
           wctx.fillRect(drawX1, laneTop, drawX2 - drawX1, laneH);
 
-          this.drawClipWave(
-            chan, sr,
-            Math.max(seg.start, viewStart + (drawX1 / dpr) * secPerPx),
-            Math.min(seg.end, viewStart + (drawX2 / dpr) * secPerPx),
-            drawX1, drawX2, laneTop, laneH, dpr,
+          this.drawClipWaveBlock(
+            chan, sr, seg, drawX1, drawX2, laneTop, laneH, dpr,
             isSel ? '#67e8f9' : '#38bdf8'
           );
 
@@ -818,7 +847,6 @@
         }
       });
 
-      // Kiss light effect when tails kiss or re-snap
       if (state.kissGlow && state.kissGlow.alpha > 0.02) {
         const kx = ((state.kissGlow.time - viewStart) / secPerPx) * dpr;
         const laneTop = Math.round(rulerH + (state.kissGlow.layer || 0) * layerH + 4 * dpr);
@@ -876,9 +904,10 @@
         };
 
         top.append(nameInput, playBtnClip);
+        const { placeStart, placeEnd } = getPlacedRange(seg);
         const timeInfo = document.createElement('div');
         timeInfo.className = 'seg-time';
-        timeInfo.textContent = `Layer ${(seg.layer || 0) + 1} • ${fmtTime(seg.start)} → ${fmtTime(seg.end)}`;
+        timeInfo.textContent = `Layer ${(seg.layer || 0) + 1} • ${fmtTime(placeStart)} → ${fmtTime(placeEnd)}`;
         card.append(top, timeInfo);
 
         if (state.waveMarker && MarkerMod.shouldAppearOnSeg(seg)) {
@@ -952,16 +981,15 @@
   };
 
   // =========================================================================
-  // DRAG, CLIP MOVE (LOCKED TIMELINE), NO-OVERLAP & KISS MAGNET MODULE
+  // DRAG, WHOLE-WAVE MOVE, PULL TAIL, EMPTY UNSELECT & LIGHT MAGNET
   // =========================================================================
   const DragMod = {
-    mode: null, // null | 'pinch' | 'pull-left' | 'pull-right' | 'move-clip' | 'wave'
+    mode: null, // null | 'pinch' | 'pull-left' | 'pull-right' | 'move-whole' | 'wave'
     segId: null,
     startX: 0,
     startCursor: 0,
-    startEdgeTime: 0,
-    startClipStart: 0,
-    startClipEnd: 0,
+    startOffset: 0,
+    startRawEdge: 0,
     pinchStartDist: 0,
     pinchStartZoom: 1.0,
     lastSnapKey: null,
@@ -978,12 +1006,13 @@
       const sel = state.segments.find(s => s.id === state.selectedSegId);
       if (!sel) return null;
       const { secPerPx, viewStart } = TimelineMod.getMetrics(rect.width);
+      const { placeStart, placeEnd } = getPlacedRange(sel);
       const layerH = (rect.height - RULER_H_CSS) / NUM_LAYERS;
       const top = RULER_H_CSS + (sel.layer || 0) * layerH;
       if (cssY < top || cssY > top + layerH) return null;
 
-      const leftX = (sel.start - viewStart) / secPerPx;
-      const rightX = (sel.end - viewStart) / secPerPx;
+      const leftX = (placeStart - viewStart) / secPerPx;
+      const rightX = (placeEnd - viewStart) / secPerPx;
       const hitPad = 24;
 
       if (Math.abs(cssX - leftX) <= hitPad) return { seg: sel, edge: 'left' };
@@ -997,7 +1026,11 @@
       const t = viewStart + cssX * secPerPx;
       const layerH = (rect.height - RULER_H_CSS) / NUM_LAYERS;
       const lIdx = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cssY - RULER_H_CSS) / layerH)));
-      return state.segments.find(s => (s.layer || 0) === lIdx && t >= s.start && t <= s.end) || null;
+      return state.segments.find((s) => {
+        if ((s.layer || 0) !== lIdx) return false;
+        const { placeStart, placeEnd } = getPlacedRange(s);
+        return t >= placeStart && t <= placeEnd;
+      }) || null;
     },
 
     onTouchStart(e) {
@@ -1052,10 +1085,10 @@
         this.segId = pullHit.seg.id;
         if (pullHit.edge === 'left') {
           this.mode = 'pull-left';
-          this.startEdgeTime = pullHit.seg.start;
+          this.startRawEdge = pullHit.seg.start;
         } else {
           this.mode = 'pull-right';
-          this.startEdgeTime = pullHit.seg.end;
+          this.startRawEdge = pullHit.seg.end;
         }
         waveBox.classList.add('dragging');
         return;
@@ -1063,14 +1096,14 @@
 
       const clip = this.hitClip(x, y, rect);
       if (clip) {
-        // Holding on wave: move clip only, do NOT move timeline/cursorPos
+        // Move whole wave block via offset (timeline does NOT move)
         state.selectedSegId = clip.id;
         this.segId = clip.id;
-        this.mode = 'move-clip';
-        this.startClipStart = clip.start;
-        this.startClipEnd = clip.end;
+        this.mode = 'move-whole';
+        this.startOffset = clip.offset || 0;
       } else {
-        // Holding empty space inside wave area: move timeline/cursorPos
+        // Empty space inside wave area: unselect wave and scroll timeline
+        state.selectedSegId = null;
         this.segId = null;
         this.mode = 'wave';
       }
@@ -1090,25 +1123,29 @@
       if (this.mode === 'pull-left') {
         const seg = state.segments.find(s => s.id === this.segId);
         if (!seg) return;
-        let nextStart = Math.max(0, Math.min(seg.end - 0.05, this.startEdgeTime + dx * secPerPx));
-        nextStart = TimelineMod.applyMagnetWithSteps(nextStart, this.startEdgeTime, seg.id, seg.layer || 0, 'L');
-        const fixed = TimelineMod.preventOverlapInterval(nextStart, seg.end, seg.id, seg.layer || 0);
-        seg.start = fixed.start;
+        const off = seg.offset || 0;
+        let nextPlacedStart = this.startRawEdge + off + dx * secPerPx;
+        nextPlacedStart = TimelineMod.applyLightMagnet(nextPlacedStart, seg.id, seg.layer || 0, 'L');
+        const nextRawStart = Math.max(0, Math.min(seg.end - 0.05, nextPlacedStart - off));
+        const fixed = TimelineMod.preventOverlapBlock(nextRawStart + off, seg.end + off, seg.id, seg.layer || 0);
+        seg.start = Math.max(0, Math.min(seg.end - 0.05, fixed.placeStart - off));
         MarkerMod.syncWithSegments();
         TimelineMod.renderCards();
         TimelineMod.draw();
       } else if (this.mode === 'pull-right') {
         const seg = state.segments.find(s => s.id === this.segId);
         if (!seg) return;
-        let nextEnd = Math.max(seg.start + 0.05, Math.min(totalDur, this.startEdgeTime + dx * secPerPx));
-        nextEnd = TimelineMod.applyMagnetWithSteps(nextEnd, this.startEdgeTime, seg.id, seg.layer || 0, 'R');
-        const fixed = TimelineMod.preventOverlapInterval(seg.start, nextEnd, seg.id, seg.layer || 0);
-        seg.end = fixed.end;
+        const off = seg.offset || 0;
+        let nextPlacedEnd = this.startRawEdge + off + dx * secPerPx;
+        nextPlacedEnd = TimelineMod.applyLightMagnet(nextPlacedEnd, seg.id, seg.layer || 0, 'R');
+        const nextRawEnd = Math.max(seg.start + 0.05, Math.min(totalDur, nextPlacedEnd - off));
+        const fixed = TimelineMod.preventOverlapBlock(seg.start + off, nextRawEnd + off, seg.id, seg.layer || 0);
+        seg.end = Math.max(seg.start + 0.05, Math.min(totalDur, fixed.placeEnd - off));
         MarkerMod.syncWithSegments();
         TimelineMod.renderCards();
         TimelineMod.draw();
-      } else if (this.mode === 'move-clip') {
-        // Timeline does NOT move while holding the wave!
+      } else if (this.mode === 'move-whole') {
+        // Move whole clip as one block (audio + box shift together by seg.offset)
         const seg = state.segments.find(s => s.id === this.segId);
         if (!seg) return;
 
@@ -1118,34 +1155,31 @@
           targetLayer = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cy - rect.top - RULER_H_CSS) / layerH)));
         }
 
-        const dur = Math.max(0.05, this.startClipEnd - this.startClipStart);
+        const dur = Math.max(0.05, seg.end - seg.start);
         const deltaT = dx * secPerPx;
-        let candStart = this.startClipStart + deltaT;
+        let candStart = seg.start + this.startOffset + deltaT;
         let candEnd = candStart + dur;
 
-        // Check magnet snap on either edge (with 0.03s / 0.05s re-snap steps when forced past)
-        const snappedStart = TimelineMod.applyMagnetWithSteps(candStart, this.startClipStart, seg.id, targetLayer, 'MS');
-        if (snappedStart !== candStart) {
-          candStart = snappedStart;
+        const snappedS = TimelineMod.applyLightMagnet(candStart, seg.id, targetLayer, 'WS');
+        if (snappedS !== candStart) {
+          candStart = snappedS;
           candEnd = candStart + dur;
         } else {
-          const snappedEnd = TimelineMod.applyMagnetWithSteps(candEnd, this.startClipEnd, seg.id, targetLayer, 'ME');
-          if (snappedEnd !== candEnd) {
-            candEnd = snappedEnd;
+          const snappedE = TimelineMod.applyLightMagnet(candEnd, seg.id, targetLayer, 'WE');
+          if (snappedE !== candEnd) {
+            candEnd = snappedE;
             candStart = candEnd - dur;
           }
         }
 
-        const fixed = TimelineMod.preventOverlapInterval(candStart, candEnd, seg.id, targetLayer);
+        const fixed = TimelineMod.preventOverlapBlock(candStart, candEnd, seg.id, targetLayer);
         seg.layer = targetLayer;
-        seg.start = fixed.start;
-        seg.end = fixed.end;
+        seg.offset = fixed.placeStart - seg.start;
 
         MarkerMod.syncWithSegments();
         TimelineMod.renderCards();
         TimelineMod.draw();
       } else if (this.mode === 'wave') {
-        // Empty space drag moves timeline only
         state.cursorPos = Math.max(0, Math.min(totalDur, this.startCursor - dx * secPerPx));
         TimelineMod.updateReadouts();
         TimelineMod.draw();
@@ -1173,7 +1207,7 @@
   // MODULE 4: SAFE STORAGE & WAV EXPORT
   // =========================================================================
   const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v7',
+    DB: 'Mp3SplitterEditorDB_v8',
     STORE: 'store',
 
     open() {
@@ -1233,7 +1267,11 @@
           state.rawArrayBuffer = raw;
           await AudioMod.decode(raw.slice(0), false);
           if (Array.isArray(segs) && segs.length > 0) {
-            state.segments = segs.map(s => ({ ...s, layer: typeof s.layer === 'number' ? s.layer : 0 }));
+            state.segments = segs.map(s => ({
+              ...s,
+              offset: typeof s.offset === 'number' ? s.offset : 0,
+              layer: typeof s.layer === 'number' ? s.layer : 0
+            }));
             state.selectedSegId = state.segments[0].id;
           }
           if (typeof cur === 'number') state.cursorPos = cur;
@@ -1319,7 +1357,11 @@
     if (!f) return;
     const data = JSON.parse(await f.text());
     if (Array.isArray(data.segments)) {
-      state.segments = data.segments.map(s => ({ ...s, layer: typeof s.layer === 'number' ? s.layer : 0 }));
+      state.segments = data.segments.map(s => ({
+        ...s,
+        offset: typeof s.offset === 'number' ? s.offset : 0,
+        layer: typeof s.layer === 'number' ? s.layer : 0
+      }));
       state.waveMarker = data.waveMarker && typeof data.waveMarker.time === 'number' ? data.waveMarker : null;
       if (data.fileName) { state.fileName = data.fileName; fileNameEl.textContent = data.fileName; }
       state.selectedSegId = state.segments[0]?.id || null;
@@ -1343,7 +1385,7 @@
       redraw = true;
     }
     if (state.kissGlow && state.kissGlow.alpha > 0.02) {
-      state.kissGlow.alpha = Math.max(0, state.kissGlow.alpha - 0.045);
+      state.kissGlow.alpha = Math.max(0, state.kissGlow.alpha - 0.05);
       redraw = true;
     } else if (state.kissGlow) {
       state.kissGlow = null;
