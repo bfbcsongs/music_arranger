@@ -77,7 +77,6 @@
     display: flex; justify-content: space-between; gap: 6px;
   }
 
-  /* Pop-out Selected Wave Toolbar right under editing screen */
   .pop-toolbar {
     display: none;
     margin-top: 8px;
@@ -204,7 +203,6 @@
     <span id="zoomBadge" style="color:var(--wave);font-family:monospace;">1.0x</span>
   </div>
 
-  <!-- POP-OUT TOOLBAR RIGHT UNDER EDITING SCREEN WHEN A WAVE IS SELECTED -->
   <div class="pop-toolbar" id="popToolbar">
     <div class="pop-toolbar-head">
       <span id="popSelectedLabel">SELECTED WAVE</span>
@@ -259,11 +257,13 @@
   const MAGNET_CATCH_SEC = 0.035;
   const MAGNET_BREAK_SEC = 0.065;
   const MAX_HISTORY = 40;
+  const FIXED_WAVE_STEP_SEC = 0.04; // Fixed audio-time grid so waveform shape never shifts on drag/zoom
 
   const state = {
     audioCtx: null,
     sourceBuffer: null,
     rawArrayBuffer: null,
+    fixedPeaks: null, // Float32Array precomputed on fixed audio-time grid
     fileName: 'Extracted audio',
     activeSources: [],
     isPlaying: false,
@@ -373,8 +373,44 @@
       pullSide: s.pullSide || null,
       removeVoice: !!s.removeVoice,
       reduceNoise: !!s.reduceNoise,
-      sepChannel: s.sepChannel || null // null | 'L' | 'R'
+      sepChannel: s.sepChannel || null
     };
+  }
+
+  // Precompute fixed audio-time peaks once per decoded MP3 so pulling/dragging/zooming never changes wave shape
+  function buildFixedPeaks(audioBuf) {
+    const chan = audioBuf.getChannelData(0);
+    const sr = audioBuf.sampleRate;
+    const totalBuckets = Math.max(1, Math.ceil(audioBuf.duration / FIXED_WAVE_STEP_SEC));
+    const peaks = new Float32Array(totalBuckets);
+
+    for (let b = 0; b < totalBuckets; b++) {
+      const i0 = Math.max(0, Math.floor(b * FIXED_WAVE_STEP_SEC * sr));
+      const i1 = Math.min(chan.length, Math.ceil((b + 1) * FIXED_WAVE_STEP_SEC * sr));
+      let maxV = 0;
+      const stride = Math.max(1, Math.floor((i1 - i0) / 24));
+      for (let i = i0; i < i1; i += stride) {
+        const v = Math.abs(chan[i]);
+        if (v > maxV) maxV = v;
+      }
+      peaks[b] = Math.min(1, maxV);
+    }
+
+    // Smooth slightly like CapCut waveform envelope
+    const smooth = new Float32Array(totalBuckets);
+    for (let b = 0; b < totalBuckets; b++) {
+      const p0 = peaks[Math.max(0, b - 1)];
+      const p1 = peaks[b];
+      const p2 = peaks[Math.min(totalBuckets - 1, b + 1)];
+      smooth[b] = p0 * 0.22 + p1 * 0.56 + p2 * 0.22;
+    }
+    state.fixedPeaks = smooth;
+  }
+
+  function sampleFixedPeakAtRawTime(rawSec) {
+    if (!state.fixedPeaks || state.fixedPeaks.length === 0) return 0.1;
+    const idx = Math.max(0, Math.min(state.fixedPeaks.length - 1, Math.floor(rawSec / FIXED_WAVE_STEP_SEC)));
+    return state.fixedPeaks[idx];
   }
 
   // =========================================================================
@@ -477,6 +513,7 @@
       const ctx = this.getCtx();
       fileNameEl.textContent = 'Decoding MP3...';
       state.sourceBuffer = await ctx.decodeAudioData(buf);
+      buildFixedPeaks(state.sourceBuffer);
       fileNameEl.textContent = state.fileName;
       state.cursorPos = 0;
       state.zoom = 1.0;
@@ -505,7 +542,6 @@
       MarkerMod.refreshUI();
     },
 
-    // Build processed AudioBuffer for a segment when Remove Voice / Separate Audio / Reduce Noise is enabled
     buildProcessedClipBuffer(seg, srcStart, srcDur) {
       const srcBuf = state.sourceBuffer;
       const sr = srcBuf.sampleRate;
@@ -519,7 +555,6 @@
       const outCtx = this.getCtx();
       const outBuf = outCtx.createBuffer(chs, len, sr);
 
-      // Gentle noise floor estimate from quietest frames
       let noiseFloor = 0.008;
       if (seg.reduceNoise) {
         let minAvg = 1;
@@ -527,13 +562,12 @@
         for (let i = 0; i + win < len; i += win) {
           let sum = 0;
           for (let k = 0; k < win; k += 4) sum += Math.abs(L[i0 + i + k]);
-          const avg = (sum / (win / 4));
+          const avg = sum / (win / 4);
           if (avg < minAvg) minAvg = avg;
         }
         noiseFloor = Math.max(0.004, Math.min(0.05, minAvg * 1.8));
       }
 
-      // Simple 1-pole high-pass / low-pass state for noise & vocal reduction
       let hpPrev = 0, hpOut = 0;
       const hpAlpha = 0.96;
 
@@ -541,22 +575,16 @@
         let lVal = L[i0 + i] || 0;
         let rVal = R[i0 + i] || 0;
 
-        if (seg.sepChannel === 'L') {
-          rVal = lVal;
-        } else if (seg.sepChannel === 'R') {
-          lVal = rVal;
-        }
+        if (seg.sepChannel === 'L') rVal = lVal;
+        else if (seg.sepChannel === 'R') lVal = rVal;
 
         if (seg.removeVoice && chs > 1) {
-          // Center-channel subtraction reduces centered vocals while keeping wide stereo
           const side = (lVal - rVal) * 0.85;
-          // Preserve deep bass (< ~160Hz) gently using simple low-blend
           lVal = side;
           rVal = -side;
         }
 
         if (seg.reduceNoise) {
-          // Light high-pass rumble removal + soft downward gate on low-level hiss
           const nextHp = hpAlpha * (hpOut + lVal - hpPrev);
           hpPrev = lVal;
           hpOut = nextHp;
@@ -624,11 +652,7 @@
 
       const hasFx = seg.removeVoice || seg.reduceNoise || !!seg.sepChannel;
       const src = ctx.createBufferSource();
-      if (hasFx) {
-        src.buffer = this.buildProcessedClipBuffer(seg, srcStart, srcDur);
-      } else {
-        src.buffer = state.sourceBuffer;
-      }
+      src.buffer = hasFx ? this.buildProcessedClipBuffer(seg, srcStart, srcDur) : state.sourceBuffer;
 
       const gain = ctx.createGain();
       const totalClipDur = Math.max(0.01, placeEnd - placeStart);
@@ -649,11 +673,7 @@
 
       src.connect(gain);
       gain.connect(ctx.destination);
-      if (hasFx) {
-        src.start(when, 0, srcDur);
-      } else {
-        src.start(when, srcStart, srcDur);
-      }
+      src.start(when, hasFx ? 0 : srcStart, srcDur);
       state.activeSources.push(src);
     },
 
@@ -704,8 +724,7 @@
   };
 
   // =========================================================================
-  // POP-OUT TOOLBAR ACTIONS (Split, Fade In, Fade Out, Duplicate, Delete,
-  // Remove Voice, Separate Audio, Reduce Noise)
+  // POP-OUT TOOLBAR ACTIONS
   // =========================================================================
   const PopToolsMod = {
     syncUI() {
@@ -757,9 +776,9 @@
       const sel = getSelectedSeg();
       if (!sel) return;
       HistoryMod.push();
-      const { placeStart, placeEnd } = getPlacedRange(sel);
+      const { placeEnd } = getPlacedRange(sel);
       const nextLayer = ((sel.layer || 0) + 1) % NUM_LAYERS;
-      const dur = Math.max(0.05, segDur(sel));
+      const dur = Math.max(0.05, sel.end - sel.start);
       const fixed = TimelineMod.preventOverlapBlock(placeEnd + 0.05, placeEnd + 0.05 + dur, null, nextLayer);
 
       const copy = normalizeSeg({
@@ -784,10 +803,10 @@
       if (!sel) return;
       HistoryMod.push();
       sel.removeVoice = !sel.removeVoice;
-      if (AudioMod.isPlaying || state.isPlaying) AudioMod.stop(true);
+      if (state.isPlaying) AudioMod.stop(true);
       TimelineMod.refreshAll();
       StorageMod.save(false);
-      notify('ok', sel.removeVoice ? '🎤 Remove Voice ON (center-vocal subtraction)' : '🎤 Remove Voice OFF');
+      notify('ok', sel.removeVoice ? '🎤 Remove Voice ON' : '🎤 Remove Voice OFF');
     },
 
     separateAudio() {
@@ -797,7 +816,6 @@
       const nextCh = !sel.sepChannel ? 'L' : (sel.sepChannel === 'L' ? 'R' : null);
       sel.sepChannel = nextCh;
 
-      // Also create a companion separated audio clip on an adjacent layer when turning on L separation
       if (nextCh === 'L') {
         const nextLayer = ((sel.layer || 0) + 1) % NUM_LAYERS;
         const { placeStart, placeEnd } = getPlacedRange(sel);
@@ -840,10 +858,6 @@
       notify('', '🗑 Selected wave deleted');
     }
   };
-
-  function segDur(seg) {
-    return Math.max(0.05, seg.end - seg.start);
-  }
 
   // =========================================================================
   // MODULE 2: MARKER LOGIC
@@ -916,7 +930,7 @@
   };
 
   // =========================================================================
-  // MODULE 3: TIMELINE, PULLED SUB-TAIL, NO-OVERLAP & LIGHT MAGNET
+  // MODULE 3: CAPCUT-STYLE FIXED WAVEFORM & CONSISTENT PULL BARS
   // =========================================================================
   const TimelineMod = {
     getMetrics(cssW) {
@@ -933,7 +947,7 @@
     preventOverlapBlock(candStart, candEnd, segId, layer) {
       const dur = Math.max(0.05, candEnd - candStart);
       const totalDur = state.sourceBuffer ? state.sourceBuffer.duration : 0;
-      let s = Math.max(-totalDur, Math.min(totalDur * 2, candStart));
+      let s = Math.max(-totalDur * 2, Math.min(totalDur * 3, candStart));
       let e = s + dur;
 
       const sameLayer = state.segments
@@ -1103,34 +1117,56 @@
       segCountReadout.textContent = `${state.segments.length} ${state.segments.length === 1 ? 'Clip' : 'Clips'}`;
     },
 
-    drawClipWaveRange(chan, sr, seg, x0, x1, laneTop, laneH, dpr, color) {
+    // CapCut-style fixed continuous waveform envelope anchored to audio raw time
+    drawCapCutWaveRange(seg, rawStart, rawEnd, laneTop, laneH, dpr, strokeColor, fillColor) {
       const off = seg.offset || 0;
-      const step = Math.max(2, Math.round(3 * dpr));
-      const bw = Math.max(1.5 * dpr, step - 1 * dpr);
-      const midY = laneTop + laneH * 0.54;
-      const maxAmp = Math.max(4 * dpr, (laneH - 16 * dpr) * 0.44);
       const { viewStart, secPerPx } = this.getMetrics(waveCanvas.clientWidth || 320);
+      const midY = laneTop + laneH * 0.56;
+      const maxHalfAmp = Math.max(4 * dpr, (laneH - 18 * dpr) * 0.44);
 
-      wctx.fillStyle = color;
-      for (let px = Math.floor(x0 / step) * step; px < Math.ceil(x1); px += step) {
-        const tPlaceA = viewStart + (px / dpr) * secPerPx;
-        const tPlaceB = viewStart + ((px + step) / dpr) * secPerPx;
+      const stepSec = FIXED_WAVE_STEP_SEC;
+      const firstBucket = Math.max(0, Math.floor(rawStart / stepSec));
+      const lastBucket = Math.max(firstBucket, Math.ceil(rawEnd / stepSec));
 
-        const rawA = Math.max(seg.start, tPlaceA - off);
-        const rawB = Math.min(seg.end, tPlaceB - off);
-        const i0 = Math.max(0, Math.floor(rawA * sr));
-        const i1 = Math.min(chan.length, Math.ceil(rawB * sr));
-        if (i1 <= i0) continue;
-
-        let peak = 0;
-        const stride = Math.max(1, Math.floor((i1 - i0) / 8));
-        for (let j = i0; j < i1; j += stride) {
-          const v = Math.abs(chan[j]);
-          if (v > peak) peak = v;
-        }
-        const bh = Math.max(2 * dpr, Math.min(maxAmp * 2, peak * maxAmp * 2));
-        wctx.fillRect(Math.round(px), Math.round(midY - bh * 0.5), Math.round(bw), Math.round(bh));
+      const pts = [];
+      for (let b = firstBucket; b <= lastBucket; b++) {
+        const rawT = Math.max(rawStart, Math.min(rawEnd, b * stepSec));
+        const placedT = rawT + off;
+        const x = ((placedT - viewStart) / secPerPx) * dpr;
+        const amp = sampleFixedPeakAtRawTime(rawT) * maxHalfAmp;
+        pts.push({ x, amp });
       }
+      if (pts.length < 2) return;
+
+      wctx.save();
+      wctx.beginPath();
+      wctx.moveTo(pts[0].x, midY - pts[0].amp);
+      for (let i = 1; i < pts.length; i++) {
+        wctx.lineTo(pts[i].x, midY - pts[i].amp);
+      }
+      for (let i = pts.length - 1; i >= 0; i--) {
+        wctx.lineTo(pts[i].x, midY + pts[i].amp);
+      }
+      wctx.closePath();
+      wctx.fillStyle = fillColor;
+      wctx.fill();
+
+      wctx.beginPath();
+      wctx.moveTo(pts[0].x, midY - pts[0].amp);
+      for (let i = 1; i < pts.length; i++) {
+        wctx.lineTo(pts[i].x, midY - pts[i].amp);
+      }
+      wctx.strokeStyle = strokeColor;
+      wctx.lineWidth = 1.4 * dpr;
+      wctx.stroke();
+
+      wctx.beginPath();
+      wctx.moveTo(pts[0].x, midY + pts[0].amp);
+      for (let i = 1; i < pts.length; i++) {
+        wctx.lineTo(pts[i].x, midY + pts[i].amp);
+      }
+      wctx.stroke();
+      wctx.restore();
     },
 
     drawDiamond(mx, cy, dpr, active) {
@@ -1232,10 +1268,6 @@
         return;
       }
 
-      const chan = state.sourceBuffer.getChannelData(0);
-      const sr = state.sourceBuffer.sampleRate;
-      const hasCut = state.segments.length > 1;
-
       state.segments.forEach((seg) => {
         const lIdx = seg.layer || 0;
         const laneTop = Math.round(rulerH + lIdx * layerH + 4 * dpr);
@@ -1256,23 +1288,35 @@
             const splitPlaced = seg.pullSplitRaw + off;
             const splitX = Math.max(drawX1, Math.min(drawX2, ((splitPlaced - viewStart) / secPerPx) * dpr));
             const subSel = state.selectedSubPart?.segId === seg.id ? state.selectedSubPart.part : null;
-
             const baseIsRight = seg.pullSide === 'right';
+
+            const baseRawA = baseIsRight ? seg.start : seg.pullSplitRaw;
+            const baseRawB = baseIsRight ? seg.pullSplitRaw : seg.end;
+            const pullRawA = baseIsRight ? seg.pullSplitRaw : seg.start;
+            const pullRawB = baseIsRight ? seg.end : seg.pullSplitRaw;
+
             const baseX1 = baseIsRight ? drawX1 : splitX;
             const baseX2 = baseIsRight ? splitX : drawX2;
             const pullX1 = baseIsRight ? splitX : drawX1;
             const pullX2 = baseIsRight ? drawX2 : splitX;
 
             if (baseX2 > baseX1) {
-              wctx.fillStyle = subSel === 'base' ? '#164e63' : (isSel ? '#155e75' : '#0f3b4c');
+              wctx.fillStyle = subSel === 'base' ? '#134e63' : (isSel ? '#0f3f52' : '#0b2d3b');
               wctx.fillRect(baseX1, laneTop, baseX2 - baseX1, laneH);
-              this.drawClipWaveRange(chan, sr, seg, baseX1, baseX2, laneTop, laneH, dpr, isSel ? '#67e8f9' : '#38bdf8');
+              this.drawCapCutWaveRange(
+                seg, baseRawA, baseRawB, laneTop, laneH, dpr,
+                isSel ? '#67e8f9' : '#38bdf8',
+                isSel ? 'rgba(103, 232, 249, 0.34)' : 'rgba(56, 189, 248, 0.24)'
+              );
             }
 
             if (pullX2 > pullX1) {
-              wctx.fillStyle = subSel === 'pulled' ? '#78350f' : '#5c2d0c';
+              wctx.fillStyle = subSel === 'pulled' ? '#6b330c' : '#4a2308';
               wctx.fillRect(pullX1, laneTop, pullX2 - pullX1, laneH);
-              this.drawClipWaveRange(chan, sr, seg, pullX1, pullX2, laneTop, laneH, dpr, '#fbbf24');
+              this.drawCapCutWaveRange(
+                seg, pullRawA, pullRawB, laneTop, laneH, dpr,
+                '#fbbf24', 'rgba(251, 191, 36, 0.34)'
+              );
             }
 
             wctx.strokeStyle = subSel === 'pulled' ? '#fde047' : '#fbbf24';
@@ -1284,14 +1328,18 @@
             wctx.stroke();
             wctx.setLineDash([]);
           } else {
-            wctx.fillStyle = isSel ? '#155e75' : '#0f3b4c';
+            wctx.fillStyle = isSel ? '#0f3f52' : '#0b2d3b';
             wctx.fillRect(drawX1, laneTop, drawX2 - drawX1, laneH);
-            this.drawClipWaveRange(chan, sr, seg, drawX1, drawX2, laneTop, laneH, dpr, isSel ? '#67e8f9' : '#38bdf8');
+            this.drawCapCutWaveRange(
+              seg, seg.start, seg.end, laneTop, laneH, dpr,
+              isSel ? '#67e8f9' : '#38bdf8',
+              isSel ? 'rgba(103, 232, 249, 0.34)' : 'rgba(56, 189, 248, 0.24)'
+            );
           }
 
-          wctx.fillStyle = isSel ? '#ffffff' : 'rgba(243,246,250,0.85)';
+          wctx.fillStyle = isSel ? '#ffffff' : 'rgba(243,246,250,0.88)';
           wctx.font = `bold ${9.5 * dpr}px sans-serif`;
-          wctx.fillText(seg.name, drawX1 + 6 * dpr, laneTop + 11 * dpr);
+          wctx.fillText(seg.name, drawX1 + 14 * dpr, laneTop + 11 * dpr);
         }
 
         if (state.waveMarker && MarkerMod.shouldAppearOnSeg(seg)) {
@@ -1301,27 +1349,26 @@
           }
         }
 
+        // Always show consistent, high-visibility Left & Right pull bars whenever clip is selected
         if (isSel) {
           const boxW = Math.max(4 * dpr, rawX2 - rawX1);
           wctx.strokeStyle = '#ffffff';
           wctx.lineWidth = 2 * dpr;
           wctx.strokeRect(rawX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, boxW - 2 * dpr), laneH - 2 * dpr);
 
-          if (hasCut) {
-            const barW = Math.round(14 * dpr);
-            const gripH = Math.round(14 * dpr);
-            const gripY = Math.round(laneTop + laneH * 0.5 - gripH * 0.5);
+          const barW = Math.round(14 * dpr);
+          const gripH = Math.round(16 * dpr);
+          const gripY = Math.round(laneTop + laneH * 0.5 - gripH * 0.5);
 
-            wctx.fillStyle = '#ffab00';
-            wctx.fillRect(rawX1, laneTop, barW, laneH);
-            wctx.fillStyle = '#080b10';
-            wctx.fillRect(rawX1 + Math.round(6 * dpr), gripY, Math.round(2 * dpr), gripH);
+          wctx.fillStyle = '#ffab00';
+          wctx.fillRect(rawX1, laneTop, barW, laneH);
+          wctx.fillStyle = '#080b10';
+          wctx.fillRect(rawX1 + Math.round(6 * dpr), gripY, Math.round(2.5 * dpr), gripH);
 
-            wctx.fillStyle = '#ffab00';
-            wctx.fillRect(rawX2 - barW, laneTop, barW, laneH);
-            wctx.fillStyle = '#080b10';
-            wctx.fillRect(rawX2 - Math.round(8 * dpr), gripY, Math.round(2 * dpr), gripH);
-          }
+          wctx.fillStyle = '#ffab00';
+          wctx.fillRect(rawX2 - barW, laneTop, barW, laneH);
+          wctx.fillStyle = '#080b10';
+          wctx.fillRect(rawX2 - Math.round(8.5 * dpr), gripY, Math.round(2.5 * dpr), gripH);
         }
       });
 
@@ -1468,7 +1515,7 @@
   };
 
   // =========================================================================
-  // DRAG, WHOLE-WAVE MOVE, PULL TAIL SUB-SPLIT, EMPTY UNSELECT & LIGHT MAGNET
+  // DRAG, CONSISTENT PULL BARS, WHOLE-WAVE MOVE & LIGHT MAGNET
   // =========================================================================
   const DragMod = {
     mode: null,
@@ -1490,18 +1537,18 @@
     },
 
     hitPullBar(cssX, cssY, rect) {
-      if (!state.sourceBuffer || cssY < RULER_H_CSS || state.segments.length <= 1) return null;
+      if (!state.sourceBuffer || cssY < RULER_H_CSS) return null;
       const sel = state.segments.find(s => s.id === state.selectedSegId);
       if (!sel) return null;
       const { secPerPx, viewStart } = TimelineMod.getMetrics(rect.width);
       const { placeStart, placeEnd } = getPlacedRange(sel);
       const layerH = (rect.height - RULER_H_CSS) / NUM_LAYERS;
       const top = RULER_H_CSS + (sel.layer || 0) * layerH;
-      if (cssY < top || cssY > top + layerH) return null;
+      if (cssY < top - 4 || cssY > top + layerH + 4) return null;
 
       const leftX = (placeStart - viewStart) / secPerPx;
       const rightX = (placeEnd - viewStart) / secPerPx;
-      const hitPad = 24;
+      const hitPad = 30;
 
       if (Math.abs(cssX - leftX) <= hitPad) return { seg: sel, edge: 'left' };
       if (Math.abs(cssX - rightX) <= hitPad) return { seg: sel, edge: 'right' };
@@ -1725,10 +1772,10 @@
   };
 
   // =========================================================================
-  // MODULE 4: SAFE STORAGE & WAV EXPORT (INCLUDES DSP EFFECTS)
+  // MODULE 4: SAFE STORAGE & WAV EXPORT
   // =========================================================================
   const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v11',
+    DB: 'Mp3SplitterEditorDB_v12',
     STORE: 'store',
 
     open() {
