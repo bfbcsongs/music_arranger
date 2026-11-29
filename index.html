@@ -69,8 +69,10 @@
     position: relative; width: 100%; height: 145px;
     background: #090c10; border: 1px solid var(--border);
     border-radius: 8px; overflow: hidden;
+    touch-action: none; cursor: grab;
   }
-  canvas { display: block; width: 100%; height: 100%; }
+  .wave-box.dragging { cursor: grabbing; border-color: var(--accent); }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   .meta-bar {
     display: flex; justify-content: space-between; align-items: center;
     margin-top: 8px; font-family: monospace; font-size: 0.82rem; color: var(--wave);
@@ -147,7 +149,7 @@
 
 <!-- Waveform & Split Bar -->
 <div class="panel">
-  <div class="wave-box">
+  <div class="wave-box" id="waveBox">
     <canvas id="waveCanvas"></canvas>
   </div>
   <div class="meta-bar">
@@ -172,6 +174,7 @@
 </div>
 
 <footer>created by paulm</footer>
+
 <script>
 (() => {
   let audioCtx = null;
@@ -188,6 +191,12 @@
   let zoom = 1;
   let segments = [];
 
+  let isDraggingWave = false;
+  let hasDraggedMoved = false;
+  let dragStartX = 0;
+  let dragStartCursorPos = 0;
+  let wasPlayingBeforeDrag = false;
+
   const storageNotif = document.getElementById('storageNotif');
   const storageMsg = document.getElementById('storageMsg');
   const allowStorageBtn = document.getElementById('allowStorageBtn');
@@ -197,6 +206,7 @@
   const saveStatus = document.getElementById('saveStatus');
   const exportProjectBtn = document.getElementById('exportProjectBtn');
   const importProjectInput = document.getElementById('importProjectInput');
+  const waveBox = document.getElementById('waveBox');
   const waveCanvas = document.getElementById('waveCanvas');
   const wctx = waveCanvas.getContext('2d');
   const timeReadout = document.getElementById('timeReadout');
@@ -435,6 +445,7 @@
 
   function getLivePos() {
     if (!sourceBuffer) return 0;
+    if (isDraggingWave) return cursorPos;
     if (!isPlaying || !audioCtx) return cursorPos;
     return Math.min(sourceBuffer.duration, playStartPos + (audioCtx.currentTime - playStartCtx));
   }
@@ -714,6 +725,7 @@
   function drawWave() {
     const dpr = window.devicePixelRatio || 1;
     const rect = waveCanvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
     if (waveCanvas.width !== rect.width * dpr || waveCanvas.height !== rect.height * dpr) {
       waveCanvas.width = rect.width * dpr;
       waveCanvas.height = rect.height * dpr;
@@ -767,18 +779,88 @@
     }
   }
 
-  waveCanvas.onclick = (e) => {
+  function startWaveDrag(clientX) {
     if (!sourceBuffer) return;
+    wasPlayingBeforeDrag = isPlaying;
+    if (isPlaying) stopPlayback(true);
+    isDraggingWave = true;
+    hasDraggedMoved = false;
+    dragStartX = clientX;
+    dragStartCursorPos = cursorPos;
+    waveBox.classList.add('dragging');
+  }
+
+  function moveWaveDrag(clientX) {
+    if (!isDraggingWave || !sourceBuffer) return;
     const rect = waveCanvas.getBoundingClientRect();
-    const ratio = (e.clientX - rect.left) / rect.width;
+    if (rect.width <= 0) return;
+    const dx = clientX - dragStartX;
+    if (Math.abs(dx) > 3) hasDraggedMoved = true;
+
     const totalDur = sourceBuffer.duration;
     const winDur = totalDur / zoom;
-    const pos = getLivePos();
-    const viewStart = zoom > 1 ? Math.max(0, Math.min(totalDur - winDur, pos - winDur * 0.35)) : 0;
-    cursorPos = Math.max(0, Math.min(totalDur, viewStart + ratio * winDur));
-    if (isPlaying) playRange(cursorPos, sourceBuffer.duration);
-    else { updateReadouts(); drawWave(); autoSave(false); }
-  };
+    const secDelta = -(dx / rect.width) * winDur;
+    cursorPos = Math.max(0, Math.min(totalDur, dragStartCursorPos + secDelta));
+    updateReadouts();
+    drawWave();
+  }
+
+  function endWaveDrag(clientX) {
+    if (!isDraggingWave || !sourceBuffer) return;
+    const moved = hasDraggedMoved;
+    isDraggingWave = false;
+    waveBox.classList.remove('dragging');
+
+    if (!moved && typeof clientX === 'number') {
+      const rect = waveCanvas.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const totalDur = sourceBuffer.duration;
+      const winDur = totalDur / zoom;
+      const viewStart = zoom > 1 ? Math.max(0, Math.min(totalDur - winDur, dragStartCursorPos - winDur * 0.35)) : 0;
+      cursorPos = Math.max(0, Math.min(totalDur, viewStart + ratio * winDur));
+    }
+
+    updateReadouts();
+    drawWave();
+    autoSave(false);
+
+    if (wasPlayingBeforeDrag) {
+      playRange(cursorPos, sourceBuffer.duration);
+    }
+    wasPlayingBeforeDrag = false;
+  }
+
+  waveCanvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 0) {
+      e.preventDefault();
+      startWaveDrag(e.touches[0].clientX);
+    }
+  }, { passive: false });
+
+  waveCanvas.addEventListener('touchmove', (e) => {
+    if (isDraggingWave && e.touches.length > 0) {
+      e.preventDefault();
+      moveWaveDrag(e.touches[0].clientX);
+    }
+  }, { passive: false });
+
+  waveCanvas.addEventListener('touchend', (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    endWaveDrag(t ? t.clientX : null);
+  });
+
+  waveCanvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    startWaveDrag(e.clientX);
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (isDraggingWave) moveWaveDrag(e.clientX);
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (isDraggingWave) endWaveDrag(e.clientX);
+  });
 
   mp3Input.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
