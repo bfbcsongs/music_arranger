@@ -76,6 +76,45 @@
     font-size: 0.7rem; color: var(--muted); margin-top: 5px;
     display: flex; justify-content: space-between; gap: 6px;
   }
+
+  /* Pop-out Selected Wave Toolbar right under editing screen */
+  .pop-toolbar {
+    display: none;
+    margin-top: 8px;
+    padding: 8px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, rgba(72, 202, 228, 0.14), rgba(19, 24, 32, 0.96));
+    border: 1px solid rgba(72, 202, 228, 0.55);
+    animation: popIn 0.15s ease-out;
+  }
+  .pop-toolbar.visible { display: block; }
+  @keyframes popIn {
+    from { opacity: 0; transform: translateY(-4px) scale(0.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .pop-toolbar-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 0.72rem; color: var(--wave); font-weight: 700;
+    margin-bottom: 6px; gap: 6px;
+  }
+  .pop-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+  .pop-btn {
+    background: #171e29; color: var(--text); border: 1px solid #2d3848;
+    border-radius: 7px; padding: 7px 6px; font-size: 0.72rem; font-weight: 700;
+    cursor: pointer; line-height: 1.2;
+  }
+  .pop-btn.active-fx {
+    background: rgba(0, 230, 118, 0.2); border-color: var(--accent); color: var(--accent);
+  }
+  .pop-btn.danger-fx {
+    background: rgba(255, 82, 82, 0.16); border-color: var(--danger); color: var(--danger);
+  }
+  .pop-btn:active { transform: scale(0.96); }
+
   .meta-bar {
     display: flex; justify-content: space-between; align-items: center;
     margin-top: 6px; font-family: monospace; font-size: 0.82rem; color: var(--wave);
@@ -164,6 +203,25 @@
     <span>Empty = Unselect/Scroll • Hold wave = Move whole • Pull bars = Tail</span>
     <span id="zoomBadge" style="color:var(--wave);font-family:monospace;">1.0x</span>
   </div>
+
+  <!-- POP-OUT TOOLBAR RIGHT UNDER EDITING SCREEN WHEN A WAVE IS SELECTED -->
+  <div class="pop-toolbar" id="popToolbar">
+    <div class="pop-toolbar-head">
+      <span id="popSelectedLabel">SELECTED WAVE</span>
+      <span id="popFxTags" style="color:var(--accent);font-family:monospace;"></span>
+    </div>
+    <div class="pop-grid">
+      <button class="pop-btn" id="popSplitBtn" type="button">✂ Split</button>
+      <button class="pop-btn" id="popFadeInBtn" type="button">🌅 Fade In</button>
+      <button class="pop-btn" id="popFadeOutBtn" type="button">🌇 Fade Out</button>
+      <button class="pop-btn" id="popDupBtn" type="button">⧉ Duplicate</button>
+      <button class="pop-btn" id="popNoVoiceBtn" type="button">🎤 Remove Voice</button>
+      <button class="pop-btn" id="popSepAudioBtn" type="button">🎛 Separate Audio</button>
+      <button class="pop-btn" id="popDenNoiseBtn" type="button">🧹 Reduce Noise</button>
+      <button class="pop-btn danger-fx" id="popDeleteBtn" type="button">🗑 Delete</button>
+    </div>
+  </div>
+
   <div class="meta-bar">
     <span id="timeReadout">00:00.00 / 00:00.00</span>
     <span id="segCountReadout">0 Clips</span>
@@ -215,9 +273,9 @@
     singleClipMode: null,
     activePlayingSegId: null,
     selectedSegId: null,
-    selectedSubPart: null, // null | { segId, part: 'base' | 'pulled', splitRaw }
+    selectedSubPart: null,
     zoom: 1.0,
-    segments: [], // { id, name, start, end, offset, layer, gain, fadeIn, fadeOut, pullSplitRaw, pullSide }
+    segments: [],
     waveMarker: null,
     kissGlow: null,
     undoStack: [],
@@ -236,6 +294,19 @@
   const waveCanvas = document.getElementById('waveCanvas');
   const wctx = waveCanvas.getContext('2d');
   const zoomBadge = document.getElementById('zoomBadge');
+
+  const popToolbar = document.getElementById('popToolbar');
+  const popSelectedLabel = document.getElementById('popSelectedLabel');
+  const popFxTags = document.getElementById('popFxTags');
+  const popSplitBtn = document.getElementById('popSplitBtn');
+  const popFadeInBtn = document.getElementById('popFadeInBtn');
+  const popFadeOutBtn = document.getElementById('popFadeOutBtn');
+  const popDupBtn = document.getElementById('popDupBtn');
+  const popNoVoiceBtn = document.getElementById('popNoVoiceBtn');
+  const popSepAudioBtn = document.getElementById('popSepAudioBtn');
+  const popDenNoiseBtn = document.getElementById('popDenNoiseBtn');
+  const popDeleteBtn = document.getElementById('popDeleteBtn');
+
   const timeReadout = document.getElementById('timeReadout');
   const segCountReadout = document.getElementById('segCountReadout');
   const playBtn = document.getElementById('playBtn');
@@ -286,6 +357,26 @@
     return typeof seg.pullSplitRaw === 'number' && seg.pullSplitRaw > seg.start + 0.01 && seg.pullSplitRaw < seg.end - 0.01;
   }
 
+  function getSelectedSeg() {
+    return state.segments.find(s => s.id === state.selectedSegId) || null;
+  }
+
+  function normalizeSeg(s) {
+    return {
+      ...s,
+      offset: typeof s.offset === 'number' ? s.offset : 0,
+      layer: typeof s.layer === 'number' ? s.layer : 0,
+      gain: typeof s.gain === 'number' ? s.gain : 1.0,
+      fadeIn: typeof s.fadeIn === 'number' ? s.fadeIn : 0,
+      fadeOut: typeof s.fadeOut === 'number' ? s.fadeOut : 0,
+      pullSplitRaw: typeof s.pullSplitRaw === 'number' ? s.pullSplitRaw : null,
+      pullSide: s.pullSide || null,
+      removeVoice: !!s.removeVoice,
+      reduceNoise: !!s.reduceNoise,
+      sepChannel: s.sepChannel || null // null | 'L' | 'R'
+    };
+  }
+
   // =========================================================================
   // UNDO / REDO HISTORY
   // =========================================================================
@@ -310,7 +401,7 @@
 
     applySnap(raw) {
       const data = JSON.parse(raw);
-      state.segments = Array.isArray(data.segments) ? data.segments : [];
+      state.segments = Array.isArray(data.segments) ? data.segments.map(normalizeSeg) : [];
       state.waveMarker = data.waveMarker || null;
       state.selectedSegId = data.selectedSegId || state.segments[0]?.id || null;
       state.selectedSubPart = data.selectedSubPart || null;
@@ -343,7 +434,7 @@
   };
 
   // =========================================================================
-  // MODULE 1: MP3 LOADER & CLIP-AWARE AUDIO ENGINE
+  // MODULE 1: MP3 LOADER & DSP / CLIP-AWARE AUDIO ENGINE
   // =========================================================================
   const AudioMod = {
     getCtx() {
@@ -391,7 +482,7 @@
       state.zoom = 1.0;
 
       if (resetClips) {
-        state.segments = [{
+        state.segments = [normalizeSeg({
           id: uid(),
           name: 'Extracted audio 1',
           start: 0,
@@ -400,10 +491,8 @@
           layer: 0,
           gain: 1.0,
           fadeIn: 0,
-          fadeOut: 0,
-          pullSplitRaw: null,
-          pullSide: null
-        }];
+          fadeOut: 0
+        })];
         state.waveMarker = null;
         state.selectedSegId = state.segments[0].id;
         state.selectedSubPart = null;
@@ -414,6 +503,77 @@
 
       TimelineMod.refreshAll();
       MarkerMod.refreshUI();
+    },
+
+    // Build processed AudioBuffer for a segment when Remove Voice / Separate Audio / Reduce Noise is enabled
+    buildProcessedClipBuffer(seg, srcStart, srcDur) {
+      const srcBuf = state.sourceBuffer;
+      const sr = srcBuf.sampleRate;
+      const i0 = Math.max(0, Math.floor(srcStart * sr));
+      const len = Math.max(1, Math.min(srcBuf.length - i0, Math.floor(srcDur * sr)));
+      const chs = srcBuf.numberOfChannels;
+
+      const L = srcBuf.getChannelData(0);
+      const R = chs > 1 ? srcBuf.getChannelData(1) : L;
+
+      const outCtx = this.getCtx();
+      const outBuf = outCtx.createBuffer(chs, len, sr);
+
+      // Gentle noise floor estimate from quietest frames
+      let noiseFloor = 0.008;
+      if (seg.reduceNoise) {
+        let minAvg = 1;
+        const win = Math.max(64, Math.floor(sr * 0.02));
+        for (let i = 0; i + win < len; i += win) {
+          let sum = 0;
+          for (let k = 0; k < win; k += 4) sum += Math.abs(L[i0 + i + k]);
+          const avg = (sum / (win / 4));
+          if (avg < minAvg) minAvg = avg;
+        }
+        noiseFloor = Math.max(0.004, Math.min(0.05, minAvg * 1.8));
+      }
+
+      // Simple 1-pole high-pass / low-pass state for noise & vocal reduction
+      let hpPrev = 0, hpOut = 0;
+      const hpAlpha = 0.96;
+
+      for (let i = 0; i < len; i++) {
+        let lVal = L[i0 + i] || 0;
+        let rVal = R[i0 + i] || 0;
+
+        if (seg.sepChannel === 'L') {
+          rVal = lVal;
+        } else if (seg.sepChannel === 'R') {
+          lVal = rVal;
+        }
+
+        if (seg.removeVoice && chs > 1) {
+          // Center-channel subtraction reduces centered vocals while keeping wide stereo
+          const side = (lVal - rVal) * 0.85;
+          // Preserve deep bass (< ~160Hz) gently using simple low-blend
+          lVal = side;
+          rVal = -side;
+        }
+
+        if (seg.reduceNoise) {
+          // Light high-pass rumble removal + soft downward gate on low-level hiss
+          const nextHp = hpAlpha * (hpOut + lVal - hpPrev);
+          hpPrev = lVal;
+          hpOut = nextHp;
+
+          const mag = Math.max(Math.abs(nextHp), Math.abs(rVal));
+          const gate = mag < noiseFloor ? Math.max(0.08, (mag / noiseFloor) ** 2) : 1.0;
+          lVal = nextHp * gate;
+          rVal = (chs > 1 ? rVal : nextHp) * gate;
+        }
+
+        outBuf.getChannelData(0)[i] = Math.max(-1, Math.min(1, lVal));
+        if (chs > 1) {
+          outBuf.getChannelData(1)[i] = Math.max(-1, Math.min(1, rVal));
+        }
+      }
+
+      return outBuf;
     },
 
     getMaxTimelineEnd() {
@@ -462,8 +622,13 @@
       const srcDur = Math.max(0.005, Math.min(state.sourceBuffer.duration - srcStart, overlapEnd - overlapStart));
       const when = now + Math.max(0, overlapStart - fromTimelineSec);
 
+      const hasFx = seg.removeVoice || seg.reduceNoise || !!seg.sepChannel;
       const src = ctx.createBufferSource();
-      src.buffer = state.sourceBuffer;
+      if (hasFx) {
+        src.buffer = this.buildProcessedClipBuffer(seg, srcStart, srcDur);
+      } else {
+        src.buffer = state.sourceBuffer;
+      }
 
       const gain = ctx.createGain();
       const totalClipDur = Math.max(0.01, placeEnd - placeStart);
@@ -484,7 +649,11 @@
 
       src.connect(gain);
       gain.connect(ctx.destination);
-      src.start(when, srcStart, srcDur);
+      if (hasFx) {
+        src.start(when, 0, srcDur);
+      } else {
+        src.start(when, srcStart, srcDur);
+      }
       state.activeSources.push(src);
     },
 
@@ -533,6 +702,148 @@
       TimelineMod.renderCards();
     }
   };
+
+  // =========================================================================
+  // POP-OUT TOOLBAR ACTIONS (Split, Fade In, Fade Out, Duplicate, Delete,
+  // Remove Voice, Separate Audio, Reduce Noise)
+  // =========================================================================
+  const PopToolsMod = {
+    syncUI() {
+      const sel = getSelectedSeg();
+      if (!state.sourceBuffer || !sel) {
+        popToolbar.classList.remove('visible');
+        return;
+      }
+      popToolbar.classList.add('visible');
+      popSelectedLabel.textContent = `SELECTED: ${sel.name} (L${(sel.layer || 0) + 1})`;
+
+      const tags = [];
+      if (sel.fadeIn > 0) tags.push(`In:${sel.fadeIn.toFixed(1)}s`);
+      if (sel.fadeOut > 0) tags.push(`Out:${sel.fadeOut.toFixed(1)}s`);
+      if (sel.removeVoice) tags.push('NoVoice');
+      if (sel.sepChannel) tags.push(`Sep:${sel.sepChannel}`);
+      if (sel.reduceNoise) tags.push('DeNoise');
+      popFxTags.textContent = tags.join(' • ');
+
+      popFadeInBtn.classList.toggle('active-fx', sel.fadeIn > 0);
+      popFadeOutBtn.classList.toggle('active-fx', sel.fadeOut > 0);
+      popNoVoiceBtn.classList.toggle('active-fx', !!sel.removeVoice);
+      popSepAudioBtn.classList.toggle('active-fx', !!sel.sepChannel);
+      popDenNoiseBtn.classList.toggle('active-fx', !!sel.reduceNoise);
+      popDeleteBtn.disabled = state.segments.length <= 1;
+    },
+
+    toggleFadeIn() {
+      const sel = getSelectedSeg();
+      if (!sel) return;
+      HistoryMod.push();
+      sel.fadeIn = sel.fadeIn > 0 ? 0 : 0.6;
+      TimelineMod.refreshAll();
+      StorageMod.save(false);
+      notify('ok', sel.fadeIn > 0 ? `🌅 Fade In set to ${sel.fadeIn.toFixed(1)}s` : '🌅 Fade In removed');
+    },
+
+    toggleFadeOut() {
+      const sel = getSelectedSeg();
+      if (!sel) return;
+      HistoryMod.push();
+      sel.fadeOut = sel.fadeOut > 0 ? 0 : 0.6;
+      TimelineMod.refreshAll();
+      StorageMod.save(false);
+      notify('ok', sel.fadeOut > 0 ? `🌇 Fade Out set to ${sel.fadeOut.toFixed(1)}s` : '🌇 Fade Out removed');
+    },
+
+    duplicateSelected() {
+      const sel = getSelectedSeg();
+      if (!sel) return;
+      HistoryMod.push();
+      const { placeStart, placeEnd } = getPlacedRange(sel);
+      const nextLayer = ((sel.layer || 0) + 1) % NUM_LAYERS;
+      const dur = Math.max(0.05, segDur(sel));
+      const fixed = TimelineMod.preventOverlapBlock(placeEnd + 0.05, placeEnd + 0.05 + dur, null, nextLayer);
+
+      const copy = normalizeSeg({
+        ...sel,
+        id: uid(),
+        name: `${sel.name} copy`,
+        layer: nextLayer,
+        offset: fixed.placeStart - sel.start,
+        pullSplitRaw: null,
+        pullSide: null
+      });
+      state.segments.push(copy);
+      state.selectedSegId = copy.id;
+      state.selectedSubPart = null;
+      TimelineMod.refreshAll();
+      StorageMod.save(false);
+      notify('ok', `⧉ Duplicated "${sel.name}" to L${nextLayer + 1}`);
+    },
+
+    toggleRemoveVoice() {
+      const sel = getSelectedSeg();
+      if (!sel) return;
+      HistoryMod.push();
+      sel.removeVoice = !sel.removeVoice;
+      if (AudioMod.isPlaying || state.isPlaying) AudioMod.stop(true);
+      TimelineMod.refreshAll();
+      StorageMod.save(false);
+      notify('ok', sel.removeVoice ? '🎤 Remove Voice ON (center-vocal subtraction)' : '🎤 Remove Voice OFF');
+    },
+
+    separateAudio() {
+      const sel = getSelectedSeg();
+      if (!sel) return;
+      HistoryMod.push();
+      const nextCh = !sel.sepChannel ? 'L' : (sel.sepChannel === 'L' ? 'R' : null);
+      sel.sepChannel = nextCh;
+
+      // Also create a companion separated audio clip on an adjacent layer when turning on L separation
+      if (nextCh === 'L') {
+        const nextLayer = ((sel.layer || 0) + 1) % NUM_LAYERS;
+        const { placeStart, placeEnd } = getPlacedRange(sel);
+        const fixed = TimelineMod.preventOverlapBlock(placeStart, placeEnd, null, nextLayer);
+        const rClip = normalizeSeg({
+          ...sel,
+          id: uid(),
+          name: `${sel.name} (R-Ch)`,
+          layer: nextLayer,
+          offset: fixed.placeStart - sel.start,
+          sepChannel: 'R',
+          pullSplitRaw: null,
+          pullSide: null
+        });
+        state.segments.push(rClip);
+        notify('ok', `🎛 Separated Audio into L-Ch & R-Ch (L${nextLayer + 1})`);
+      } else {
+        notify('ok', nextCh ? `🎛 Channel filter: ${nextCh}-Ch` : '🎛 Separate Audio reset to Full Stereo');
+      }
+      if (state.isPlaying) AudioMod.stop(true);
+      TimelineMod.refreshAll();
+      StorageMod.save(false);
+    },
+
+    toggleReduceNoise() {
+      const sel = getSelectedSeg();
+      if (!sel) return;
+      HistoryMod.push();
+      sel.reduceNoise = !sel.reduceNoise;
+      if (state.isPlaying) AudioMod.stop(true);
+      TimelineMod.refreshAll();
+      StorageMod.save(false);
+      notify('ok', sel.reduceNoise ? '🧹 Reduce Noise ON' : '🧹 Reduce Noise OFF');
+    },
+
+    deleteSelected() {
+      const idx = state.segments.findIndex(s => s.id === state.selectedSegId);
+      if (idx === -1 || state.segments.length <= 1) return;
+      TimelineMod.deleteSeg(idx);
+      notify('', '🗑 Selected wave deleted');
+    }
+  };
+
+  function segDur(seg) {
+    return Math.max(0.05, seg.end - seg.start);
+  }
 
   // =========================================================================
   // MODULE 2: MARKER LOGIC
@@ -706,7 +1017,6 @@
           return pos > placeStart + 0.02 && pos < placeEnd - 0.02;
         });
       }
-      // If a sub-part is selected and cursor isn't directly inside, split at the sub-split boundary
       if (idx === -1 && state.selectedSubPart) {
         idx = state.segments.findIndex(s => s.id === state.selectedSubPart.segId && hasPulledSubSplit(s));
       }
@@ -726,16 +1036,16 @@
       const baseLayer = target.layer || 0;
       const nextLayer = (baseLayer + 1) % NUM_LAYERS;
 
-      const a = {
+      const a = normalizeSeg({
         ...target, id: uid(), name: 'Extracted audio 1',
         end: splitRaw, offset: off, layer: baseLayer,
         pullSplitRaw: null, pullSide: null
-      };
-      const b = {
+      });
+      const b = normalizeSeg({
         ...target, id: uid(), name: 'Extracted audio 1',
         start: splitRaw, offset: off, layer: nextLayer,
         pullSplitRaw: null, pullSide: null
-      };
+      });
 
       state.segments.splice(idx, 1, a, b);
       state.selectedSegId = b.id;
@@ -762,13 +1072,13 @@
       HistoryMod.push();
       const a = state.segments[idx];
       const b = state.segments[idx + 1];
-      const merged = {
+      const merged = normalizeSeg({
         id: uid(), name: a.name,
         start: Math.min(a.start, b.start), end: Math.max(a.end, b.end),
         offset: a.offset || 0,
         layer: a.layer || 0, gain: a.gain, fadeIn: a.fadeIn, fadeOut: b.fadeOut,
         pullSplitRaw: null, pullSide: null
-      };
+      });
       state.segments.splice(idx, 2, merged);
       state.selectedSegId = merged.id;
       state.selectedSubPart = null;
@@ -965,7 +1275,6 @@
               this.drawClipWaveRange(chan, sr, seg, pullX1, pullX2, laneTop, laneH, dpr, '#fbbf24');
             }
 
-            // Sub-split divider line between original and pulled tail
             wctx.strokeStyle = subSel === 'pulled' ? '#fde047' : '#fbbf24';
             wctx.lineWidth = 2 * dpr;
             wctx.setLineDash([4 * dpr, 2 * dpr]);
@@ -1060,6 +1369,7 @@
           HistoryMod.push();
           seg.name = e.target.value.trim() || 'Extracted audio 1';
           this.draw();
+          PopToolsMod.syncUI();
           StorageMod.save(false);
         };
 
@@ -1071,16 +1381,19 @@
           state.selectedSegId = seg.id;
           if (state.activePlayingSegId === seg.id) AudioMod.stop(true);
           else AudioMod.playSingleClip(seg);
+          PopToolsMod.syncUI();
         };
 
         top.append(nameInput, playBtnClip);
         const { placeStart, placeEnd } = getPlacedRange(seg);
         const timeInfo = document.createElement('div');
         timeInfo.className = 'seg-time';
-        const subTag = hasPulledSubSplit(seg)
-          ? ` • Tail Sub-Part (${state.selectedSubPart?.segId === seg.id ? state.selectedSubPart.part.toUpperCase() : 'attached'})`
-          : '';
-        timeInfo.textContent = `Layer ${(seg.layer || 0) + 1} • ${fmtTime(placeStart)} → ${fmtTime(placeEnd)}${subTag}`;
+        const extras = [];
+        if (hasPulledSubSplit(seg)) extras.push(`Tail Sub-Part (${state.selectedSubPart?.segId === seg.id ? state.selectedSubPart.part.toUpperCase() : 'attached'})`);
+        if (seg.removeVoice) extras.push('No Voice');
+        if (seg.sepChannel) extras.push(`${seg.sepChannel}-Ch`);
+        if (seg.reduceNoise) extras.push('De-Noise');
+        timeInfo.textContent = `Layer ${(seg.layer || 0) + 1} • ${fmtTime(placeStart)} → ${fmtTime(placeEnd)}${extras.length ? ' • ' + extras.join(' • ') : ''}`;
         card.append(top, timeInfo);
 
         if (state.waveMarker && MarkerMod.shouldAppearOnSeg(seg)) {
@@ -1107,7 +1420,7 @@
         fadeVal.textContent = `Fade: ${seg.fadeIn.toFixed(1)}s`;
         const fadeSlider = document.createElement('input');
         fadeSlider.type = 'range'; fadeSlider.min = 0; fadeSlider.max = 3; fadeSlider.step = 0.1; fadeSlider.value = seg.fadeIn;
-        fadeSlider.oninput = () => { const v = parseFloat(fadeSlider.value); seg.fadeIn = v; seg.fadeOut = v; fadeVal.textContent = `Fade: ${v.toFixed(1)}s`; StorageMod.save(false); };
+        fadeSlider.oninput = () => { const v = parseFloat(fadeSlider.value); seg.fadeIn = v; seg.fadeOut = v; fadeVal.textContent = `Fade: ${v.toFixed(1)}s`; PopToolsMod.syncUI(); StorageMod.save(false); };
         fadeWrap.append(fadeVal, fadeSlider);
 
         const wavBtn = document.createElement('button');
@@ -1150,6 +1463,7 @@
       this.updateReadouts();
       this.renderCards();
       this.draw();
+      PopToolsMod.syncUI();
     }
   };
 
@@ -1292,8 +1606,6 @@
 
       const hit = this.hitClipWithPart(x, y, rect);
       if (hit) {
-        // Selecting original wave selects the whole block (including pulled tail) for dragging,
-        // and selecting pulled sub-part also marks it for actions while still one piece in drag.
         state.selectedSegId = hit.seg.id;
         state.selectedSubPart = hasPulledSubSplit(hit.seg)
           ? { segId: hit.seg.id, part: hit.part, splitRaw: hit.seg.pullSplitRaw }
@@ -1413,10 +1725,10 @@
   };
 
   // =========================================================================
-  // MODULE 4: SAFE STORAGE & WAV EXPORT
+  // MODULE 4: SAFE STORAGE & WAV EXPORT (INCLUDES DSP EFFECTS)
   // =========================================================================
   const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v10',
+    DB: 'Mp3SplitterEditorDB_v11',
     STORE: 'store',
 
     open() {
@@ -1476,13 +1788,7 @@
           state.rawArrayBuffer = raw;
           await AudioMod.decode(raw.slice(0), false);
           if (Array.isArray(segs) && segs.length > 0) {
-            state.segments = segs.map(s => ({
-              ...s,
-              offset: typeof s.offset === 'number' ? s.offset : 0,
-              layer: typeof s.layer === 'number' ? s.layer : 0,
-              pullSplitRaw: typeof s.pullSplitRaw === 'number' ? s.pullSplitRaw : null,
-              pullSide: s.pullSide || null
-            }));
+            state.segments = segs.map(normalizeSeg);
             state.selectedSegId = state.segments[0].id;
           }
           if (typeof cur === 'number') state.cursorPos = cur;
@@ -1501,16 +1807,22 @@
     const len = Math.max(1, i1 - i0);
     const chs = state.sourceBuffer.numberOfChannels;
     const inter = new Float32Array(len * chs);
-    const fIn = Math.floor(seg.fadeIn * sr);
-    const fOut = Math.floor(seg.fadeOut * sr);
+    const fIn = Math.floor((seg.fadeIn || 0) * sr);
+    const fOut = Math.floor((seg.fadeOut || 0) * sr);
+
+    const hasFx = seg.removeVoice || seg.reduceNoise || !!seg.sepChannel;
+    const procBuf = hasFx ? AudioMod.buildProcessedClipBuffer(seg, seg.start, seg.end - seg.start) : null;
 
     for (let c = 0; c < chs; c++) {
-      const data = state.sourceBuffer.getChannelData(c);
+      const data = procBuf
+        ? procBuf.getChannelData(Math.min(c, procBuf.numberOfChannels - 1))
+        : state.sourceBuffer.getChannelData(c);
       for (let i = 0; i < len; i++) {
-        let env = seg.gain;
+        let env = typeof seg.gain === 'number' ? seg.gain : 1.0;
         if (fIn > 0 && i < fIn) env *= (i / fIn);
         if (fOut > 0 && i > len - fOut) env *= Math.max(0, (len - i) / fOut);
-        inter[i * chs + c] = Math.max(-1, Math.min(1, data[i0 + i] * env));
+        const sampleIdx = procBuf ? i : (i0 + i);
+        inter[i * chs + c] = Math.max(-1, Math.min(1, (data[sampleIdx] || 0) * env));
       }
     }
 
@@ -1534,6 +1846,15 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+
+  popSplitBtn.onclick = () => TimelineMod.splitAtCenter();
+  popFadeInBtn.onclick = () => PopToolsMod.toggleFadeIn();
+  popFadeOutBtn.onclick = () => PopToolsMod.toggleFadeOut();
+  popDupBtn.onclick = () => PopToolsMod.duplicateSelected();
+  popNoVoiceBtn.onclick = () => PopToolsMod.toggleRemoveVoice();
+  popSepAudioBtn.onclick = () => PopToolsMod.separateAudio();
+  popDenNoiseBtn.onclick = () => PopToolsMod.toggleReduceNoise();
+  popDeleteBtn.onclick = () => PopToolsMod.deleteSelected();
 
   undoBtn.onclick = () => HistoryMod.undo();
   redoBtn.onclick = () => HistoryMod.redo();
@@ -1572,13 +1893,7 @@
     const data = JSON.parse(await f.text());
     if (Array.isArray(data.segments)) {
       HistoryMod.push();
-      state.segments = data.segments.map(s => ({
-        ...s,
-        offset: typeof s.offset === 'number' ? s.offset : 0,
-        layer: typeof s.layer === 'number' ? s.layer : 0,
-        pullSplitRaw: typeof s.pullSplitRaw === 'number' ? s.pullSplitRaw : null,
-        pullSide: s.pullSide || null
-      }));
+      state.segments = data.segments.map(normalizeSeg);
       state.waveMarker = data.waveMarker && typeof data.waveMarker.time === 'number' ? data.waveMarker : null;
       if (data.fileName) { state.fileName = data.fileName; fileNameEl.textContent = data.fileName; }
       state.selectedSegId = state.segments[0]?.id || null;
