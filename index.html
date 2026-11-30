@@ -26,7 +26,7 @@
   }
   header {
     display: flex; justify-content: space-between; align-items: center;
-    margin-bottom: 10px; gap: 6px;
+    margin-bottom: 10px; gap: 6px; flex-wrap: wrap;
   }
   h1 { font-size: 1.02rem; margin: 0; color: var(--accent); letter-spacing: 0.4px; }
   .status-pill {
@@ -306,7 +306,8 @@
     singleClipMode: null,
     activePlayingSegId: null,
     selectedSegId: null,
-    selectedSubPart: null,
+    // subSelectionMode: null | 'pulled' | 'both'
+    subSelectionMode: null,
     zoom: 1.0,
     segments: [],
     waveMarker: null,
@@ -459,7 +460,7 @@
         segments: state.segments,
         waveMarker: state.waveMarker,
         selectedSegId: state.selectedSegId,
-        selectedSubPart: state.selectedSubPart
+        subSelectionMode: state.subSelectionMode
       });
     },
 
@@ -477,7 +478,7 @@
       state.segments = Array.isArray(data.segments) ? data.segments.map(normalizeSeg) : [];
       state.waveMarker = data.waveMarker || null;
       state.selectedSegId = data.selectedSegId || state.segments[0]?.id || null;
-      state.selectedSubPart = data.selectedSubPart || null;
+      state.subSelectionMode = data.subSelectionMode || null;
       this.updateButtons();
       MarkerMod.refreshUI();
       TimelineMod.refreshAll();
@@ -507,7 +508,7 @@
   };
 
   // =========================================================================
-  // MODULE 1: NON-BLOCKING WEBAUDIO GRAPH ENGINE (NO HANGS)
+  // MODULE 1: PHASE-CANCEL + VOCAL-NOTCH ENGINE (NO UI FREEZE)
   // =========================================================================
   const AudioMod = {
     getCtx() {
@@ -569,7 +570,7 @@
         })];
         state.waveMarker = null;
         state.selectedSegId = state.segments[0].id;
-        state.selectedSubPart = null;
+        state.subSelectionMode = null;
         state.undoStack = [];
         state.redoStack = [];
         HistoryMod.updateButtons();
@@ -616,7 +617,7 @@
       TimelineMod.renderCards();
     },
 
-    // Realtime WebAudio filter graph: instant, zero CPU loop freeze
+    // Removes center-panned lead vocals via out-of-phase (L - R) cancellation + vocal-band notch
     scheduleSegment(seg, fromTimelineSec, toTimelineSec, ctx, now) {
       const { placeStart, placeEnd } = getPlacedRange(seg);
       const overlapStart = Math.max(fromTimelineSec, placeStart);
@@ -634,34 +635,56 @@
 
       let headNode = src;
 
-      // Remove Voice: deep vocal-range notch / shelf cut (~420Hz & ~1.8kHz) while preserving low bass & high air/instruments
       if (seg.removeVoice) {
-        const vocalCut1 = ctx.createBiquadFilter();
-        vocalCut1.type = 'peaking';
-        vocalCut1.frequency.setValueAtTime(480, when);
-        vocalCut1.Q.setValueAtTime(1.2, when);
-        vocalCut1.gain.setValueAtTime(-16, when);
+        if (state.sourceBuffer.numberOfChannels > 1) {
+          // Out-of-phase stereo vocal cancellation: (L - R) cancels centered lead vocal, sent to both L & R
+          const splitter = ctx.createChannelSplitter(2);
+          const invR = ctx.createGain();
+          invR.gain.setValueAtTime(-1.0, when);
 
-        const vocalCut2 = ctx.createBiquadFilter();
-        vocalCut2.type = 'peaking';
-        vocalCut2.frequency.setValueAtTime(1750, when);
-        vocalCut2.Q.setValueAtTime(1.1, when);
-        vocalCut2.gain.setValueAtTime(-18, when);
+          const diffSum = ctx.createGain();
+          diffSum.gain.setValueAtTime(1.0, when);
 
-        const vocalCut3 = ctx.createBiquadFilter();
-        vocalCut3.type = 'peaking';
-        vocalCut3.frequency.setValueAtTime(3200, when);
-        vocalCut3.Q.setValueAtTime(1.4, when);
-        vocalCut3.gain.setValueAtTime(-12, when);
+          // Vocal-band notch filter (around 1.4kHz) so residual vocal is stripped further
+          const notch = ctx.createBiquadFilter();
+          notch.type = 'bandpass';
+          notch.frequency.setValueAtTime(1400, when);
+          notch.Q.setValueAtTime(0.6, when);
 
-        headNode.connect(vocalCut1);
-        vocalCut1.connect(vocalCut2);
-        vocalCut2.connect(vocalCut3);
-        headNode = vocalCut3;
-        state.activeNodes.push(vocalCut1, vocalCut2, vocalCut3);
+          const notchInv = ctx.createGain();
+          notchInv.gain.setValueAtTime(-0.75, when);
+
+          const merger = ctx.createChannelMerger(2);
+
+          headNode.connect(splitter);
+          splitter.connect(diffSum, 0);
+          splitter.connect(invR, 1);
+          invR.connect(diffSum);
+
+          diffSum.connect(notch);
+          notch.connect(notchInv);
+
+          diffSum.connect(merger, 0, 0);
+          diffSum.connect(merger, 0, 1);
+          notchInv.connect(merger, 0, 0);
+          notchInv.connect(merger, 0, 1);
+
+          headNode = merger;
+          state.activeNodes.push(splitter, invR, diffSum, notch, notchInv, merger);
+        } else {
+          // Mono fallback: deep notch across vocal formants (450Hz, 1.5kHz, 2.8kHz)
+          const n1 = ctx.createBiquadFilter();
+          n1.type = 'peaking'; n1.frequency.setValueAtTime(450, when); n1.Q.setValueAtTime(1.4, when); n1.gain.setValueAtTime(-24, when);
+          const n2 = ctx.createBiquadFilter();
+          n2.type = 'peaking'; n2.frequency.setValueAtTime(1500, when); n2.Q.setValueAtTime(1.2, when); n2.gain.setValueAtTime(-28, when);
+          const n3 = ctx.createBiquadFilter();
+          n3.type = 'peaking'; n3.frequency.setValueAtTime(2800, when); n3.Q.setValueAtTime(1.4, when); n3.gain.setValueAtTime(-22, when);
+          headNode.connect(n1); n1.connect(n2); n2.connect(n3);
+          headNode = n3;
+          state.activeNodes.push(n1, n2, n3);
+        }
       }
 
-      // Reduce Noise: high-pass rumble cut + gentle low-level hiss gate via dynamics compressor
       if (seg.reduceNoise) {
         const hp = ctx.createBiquadFilter();
         hp.type = 'highpass';
@@ -687,7 +710,6 @@
         state.activeNodes.push(hp, lp, comp);
       }
 
-      // Separate Audio (Channel isolation via ChannelSplitter/Merger)
       if (seg.sepChannel && state.sourceBuffer.numberOfChannels > 1) {
         const splitter = ctx.createChannelSplitter(2);
         const merger = ctx.createChannelMerger(2);
@@ -783,8 +805,9 @@
         return;
       }
       popToolbar.classList.add('visible');
-      const subLabel = (hasPulledSubSplit(sel) && state.selectedSubPart?.segId === sel.id)
-        ? ` [${state.selectedSubPart.part === 'pulled' ? 'PULLED TAIL' : 'MAIN + TAIL'}]`
+      const hasSub = hasPulledSubSplit(sel);
+      const subLabel = hasSub
+        ? (state.subSelectionMode === 'pulled' ? ' [SUB-SPLIT ONLY]' : ' [MAIN + SUB-SPLIT]')
         : '';
       popSelectedLabel.textContent = `SELECTED: ${sel.name} (L${(sel.layer || 0) + 1})${subLabel}`;
       popZoomBadge.textContent = `${state.zoom.toFixed(1)}x`;
@@ -841,7 +864,7 @@
       });
       state.segments.push(copy);
       state.selectedSegId = copy.id;
-      state.selectedSubPart = null;
+      state.subSelectionMode = null;
       TimelineMod.refreshAll();
       StorageMod.save(false);
     },
@@ -1076,8 +1099,8 @@
           return pos > placeStart + 0.02 && pos < placeEnd - 0.02;
         });
       }
-      if (idx === -1 && state.selectedSubPart) {
-        idx = state.segments.findIndex(s => s.id === state.selectedSubPart.segId && hasPulledSubSplit(s));
+      if (idx === -1 && state.subSelectionMode) {
+        idx = state.segments.findIndex(s => s.id === state.selectedSegId && hasPulledSubSplit(s));
       }
       if (idx === -1) return;
 
@@ -1105,7 +1128,7 @@
 
       state.segments.splice(idx, 1, a, b);
       state.selectedSegId = b.id;
-      state.selectedSubPart = null;
+      state.subSelectionMode = null;
       MarkerMod.syncWithSegments();
       this.refreshAll();
       StorageMod.save(false);
@@ -1137,7 +1160,7 @@
       });
       state.segments.splice(idx, 2, merged);
       state.selectedSegId = merged.id;
-      state.selectedSubPart = null;
+      state.subSelectionMode = null;
       this.refreshAll();
       StorageMod.save(false);
     },
@@ -1147,8 +1170,10 @@
       HistoryMod.push();
       const removed = state.segments[idx];
       state.segments.splice(idx, 1);
-      if (state.selectedSegId === removed.id) state.selectedSegId = state.segments[0]?.id || null;
-      if (state.selectedSubPart?.segId === removed.id) state.selectedSubPart = null;
+      if (state.selectedSegId === removed.id) {
+        state.selectedSegId = state.segments[0]?.id || null;
+        state.subSelectionMode = null;
+      }
       this.refreshAll();
       StorageMod.save(false);
     },
@@ -1315,12 +1340,12 @@
         const drawX1 = Math.max(0, rawX1);
         const drawX2 = Math.min(w, rawX2);
         const isSel = seg.id === state.selectedSegId;
+        const mode = isSel ? state.subSelectionMode : null;
 
         if (drawX2 > drawX1) {
           if (hasPulledSubSplit(seg)) {
             const splitPlaced = seg.pullSplitRaw + off;
             const splitX = Math.max(drawX1, Math.min(drawX2, ((splitPlaced - viewStart) / secPerPx) * dpr));
-            const subSel = state.selectedSubPart?.segId === seg.id ? state.selectedSubPart.part : null;
             const baseIsRight = seg.pullSide === 'right';
 
             const baseRawA = baseIsRight ? seg.start : seg.pullSplitRaw;
@@ -1333,31 +1358,40 @@
             const pullX1 = baseIsRight ? splitX : drawX1;
             const pullX2 = baseIsRight ? drawX2 : splitX;
 
+            const mainHighlighted = isSel && mode !== 'pulled';
+            const pulledHighlighted = isSel && (mode === 'pulled' || mode === 'both');
+
             if (baseX2 > baseX1) {
-              wctx.fillStyle = subSel === 'base' ? '#155e75' : (isSel ? '#0f3f52' : '#0b2d3b');
+              wctx.fillStyle = mainHighlighted ? '#155e75' : '#0b2d3b';
               wctx.fillRect(baseX1, laneTop, baseX2 - baseX1, laneH);
               this.drawCapCutWaveRange(
                 seg, baseRawA, baseRawB, laneTop, laneH, dpr,
-                isSel ? '#67e8f9' : '#38bdf8',
-                isSel ? 'rgba(103, 232, 249, 0.34)' : 'rgba(56, 189, 248, 0.24)'
+                mainHighlighted ? '#67e8f9' : '#38bdf8',
+                mainHighlighted ? 'rgba(103, 232, 249, 0.36)' : 'rgba(56, 189, 248, 0.22)'
               );
+              if (mainHighlighted) {
+                wctx.strokeStyle = '#67e8f9';
+                wctx.lineWidth = 2 * dpr;
+                wctx.strokeRect(baseX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, baseX2 - baseX1 - 2 * dpr), laneH - 2 * dpr);
+              }
             }
 
             if (pullX2 > pullX1) {
-              wctx.fillStyle = subSel === 'pulled' ? '#78350f' : '#4a2308';
+              wctx.fillStyle = pulledHighlighted ? '#78350f' : '#3d1e07';
               wctx.fillRect(pullX1, laneTop, pullX2 - pullX1, laneH);
               this.drawCapCutWaveRange(
                 seg, pullRawA, pullRawB, laneTop, laneH, dpr,
-                '#fbbf24', 'rgba(251, 191, 36, 0.36)'
+                pulledHighlighted ? '#fde047' : '#f59e0b',
+                pulledHighlighted ? 'rgba(253, 224, 71, 0.38)' : 'rgba(245, 158, 11, 0.24)'
               );
-              if (isSel && subSel === 'pulled') {
+              if (pulledHighlighted) {
                 wctx.strokeStyle = '#fde047';
                 wctx.lineWidth = 2.2 * dpr;
                 wctx.strokeRect(pullX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, pullX2 - pullX1 - 2 * dpr), laneH - 2 * dpr);
               }
             }
 
-            wctx.strokeStyle = subSel === 'pulled' ? '#fde047' : '#fbbf24';
+            wctx.strokeStyle = pulledHighlighted ? '#fde047' : '#fbbf24';
             wctx.lineWidth = 2 * dpr;
             wctx.setLineDash([4 * dpr, 2 * dpr]);
             wctx.beginPath();
@@ -1438,6 +1472,7 @@
         card.className = 'seg-card' + (seg.id === state.selectedSegId ? ' selected' : '');
         card.onclick = () => {
           state.selectedSegId = seg.id;
+          state.subSelectionMode = hasPulledSubSplit(seg) ? 'both' : null;
           MarkerMod.refreshUI();
           this.refreshAll();
         };
@@ -1473,7 +1508,9 @@
         const timeInfo = document.createElement('div');
         timeInfo.className = 'seg-time';
         const extras = [];
-        if (hasPulledSubSplit(seg)) extras.push(state.selectedSubPart?.segId === seg.id ? `Sub:${state.selectedSubPart.part}` : 'Sub-Tail');
+        if (hasPulledSubSplit(seg) && seg.id === state.selectedSegId) {
+          extras.push(state.subSelectionMode === 'pulled' ? 'Sub-Split Selected' : 'Main + Sub Selected');
+        }
         if (seg.fadeIn > 0 || seg.fadeOut > 0) extras.push(`Fade ${seg.fadeIn.toFixed(1)}s/${seg.fadeOut.toFixed(1)}s`);
         if (seg.removeVoice) extras.push('No Voice');
         if (seg.sepChannel) extras.push(`${seg.sepChannel}-Ch`);
@@ -1684,15 +1721,18 @@
       const hit = this.hitClipWithPart(x, y, rect);
       if (hit) {
         state.selectedSegId = hit.seg.id;
-        state.selectedSubPart = hasPulledSubSplit(hit.seg)
-          ? { segId: hit.seg.id, part: hit.part, splitRaw: hit.seg.pullSplitRaw }
-          : null;
+        if (hasPulledSubSplit(hit.seg)) {
+          // Tap on sub-split selects only sub-split; tap on main selects both main and sub-split
+          state.subSelectionMode = hit.part === 'pulled' ? 'pulled' : 'both';
+        } else {
+          state.subSelectionMode = null;
+        }
         this.segId = hit.seg.id;
         this.mode = 'move-whole';
         this.startOffset = hit.seg.offset || 0;
       } else {
         state.selectedSegId = null;
-        state.selectedSubPart = null;
+        state.subSelectionMode = null;
         this.segId = null;
         this.mode = 'wave';
       }
@@ -1804,7 +1844,7 @@
   // MODULE 4: SAFE STORAGE & WAV EXPORT
   // =========================================================================
   const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v14',
+    DB: 'Mp3SplitterEditorDB_v15',
     STORE: 'store',
 
     open() {
@@ -1994,7 +2034,7 @@
       state.waveMarker = data.waveMarker && typeof data.waveMarker.time === 'number' ? data.waveMarker : null;
       if (data.fileName) { state.fileName = data.fileName; fileNameEl.textContent = data.fileName; }
       state.selectedSegId = state.segments[0]?.id || null;
-      state.selectedSubPart = null;
+      state.subSelectionMode = null;
       TimelineMod.refreshAll();
       MarkerMod.refreshUI();
       StorageMod.save(false);
