@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AuraDeck — Drawer EQ & Auto Library</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>AuraDeck — Mobile & Landscape Friendly</title>
   <style>
     :root {
       --bg: #0f1115;
@@ -22,23 +22,26 @@
       margin: 0;
       background: var(--bg);
       color: var(--text);
-      min-height: 100vh;
+      min-height: 100svh;
       display: flex;
       justify-content: center;
       align-items: center;
-      padding: 1.5rem;
+      padding: 0.75rem;
+      padding-left: max(0.75rem, env(safe-area-inset-left));
+      padding-right: max(0.75rem, env(safe-area-inset-right));
       overflow-x: hidden;
     }
 
     /* Main Centered Deck */
     .deck {
       width: 100%;
-      max-width: 580px;
+      max-width: 560px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 1.5rem;
+      padding: 1.1rem;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
     }
 
     .top-bar {
@@ -46,14 +49,33 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 1rem;
+      margin-bottom: 0.85rem;
     }
 
-    .brand { font-weight: 700; letter-spacing: 0.5px; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
+    .brand {
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      font-size: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
     .brand span { color: var(--accent); }
 
-    .drawer-triggers { display: flex; gap: 8px; }
+    .drawer-triggers { display: flex; gap: 6px; }
+    .drawer-triggers button {
+      padding: 0.42rem 0.68rem;
+      font-size: 0.78rem;
+      white-space: nowrap;
+    }
+
+    /* Layout Wrapper (1 col in portrait, 2 cols in landscape) */
+    .deck-body {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.9rem;
+    }
 
     /* Visualizer */
     .viz-box {
@@ -62,32 +84,52 @@
       border-radius: 12px;
       border: 1px solid var(--border);
       overflow: hidden;
-      margin-bottom: 1.25rem;
+      height: 125px;
     }
 
-    canvas { width: 100%; height: 135px; display: block; }
+    canvas { width: 100%; height: 100%; display: block; }
 
     .viz-toggle {
       position: absolute;
-      top: 8px;
-      right: 8px;
+      top: 6px;
+      right: 6px;
       background: rgba(24, 27, 34, 0.85);
       border: 1px solid var(--border);
       color: var(--muted);
-      font-size: 0.72rem;
-      padding: 4px 8px;
+      font-size: 0.7rem;
+      padding: 3px 7px;
       border-radius: 6px;
       cursor: pointer;
     }
     .viz-toggle:hover { color: var(--text); border-color: var(--accent); }
 
+    /* Controls Column */
+    .controls-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-width: 0;
+    }
+
     /* Track Info */
-    .track-meta { margin-bottom: 1rem; }
-    .track-title { font-size: 1.25rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .track-sub { font-size: 0.85rem; color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; }
+    .track-meta { margin-bottom: 0.75rem; min-width: 0; }
+    .track-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .track-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 3px;
+      display: flex;
+      justify-content: space-between;
+    }
 
     /* Seek Bar */
-    .seek-wrap { margin-bottom: 1.25rem; }
+    .seek-wrap { margin-bottom: 0.9rem; }
     .progress-bar {
       width: 100%;
       height: 8px;
@@ -117,9 +159,9 @@
     .time-row {
       display: flex;
       justify-content: space-between;
-      font-size: 0.78rem;
+      font-size: 0.75rem;
       color: var(--muted);
-      margin-top: 6px;
+      margin-top: 5px;
       font-variant-numeric: tabular-nums;
     }
 
@@ -128,8 +170,8 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 0.85rem;
-      margin-bottom: 1.25rem;
+      gap: 0.65rem;
+      margin-bottom: 0.9rem;
     }
 
     button {
@@ -137,51 +179,71 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 0.52rem 0.8rem;
+      padding: 0.48rem 0.75rem;
       cursor: pointer;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       transition: all 0.15s ease;
+      white-space: nowrap;
     }
     button:hover { border-color: var(--accent); }
     button.active { background: var(--accent-glow); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 
     .btn-play {
-      width: 54px;
-      height: 54px;
+      width: 50px;
+      height: 50px;
       border-radius: 50%;
       background: var(--accent);
       color: #090a0d;
       font-weight: 800;
-      font-size: 1.1rem;
+      font-size: 1.05rem;
       border: none;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 0 20px var(--accent-glow);
+      box-shadow: 0 0 18px var(--accent-glow);
+      flex-shrink: 0;
     }
     .btn-play:hover { transform: scale(1.05); }
 
-    /* Secondary Controls */
+    /* Secondary Controls — Responsive, Zero Overflow */
     .sub-controls {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.75rem;
-      padding-top: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      padding-top: 0.8rem;
       border-top: 1px solid var(--border);
     }
 
-    .control-group {
+    .volume-row {
       display: flex;
       align-items: center;
       gap: 8px;
-      font-size: 0.8rem;
+      width: 100%;
+    }
+    .volume-row input[type="range"] {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .options-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.76rem;
       color: var(--muted);
+    }
+
+    .select-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
 
     input[type="range"] {
       accent-color: var(--accent);
       cursor: pointer;
-      width: 100%;
     }
 
     select {
@@ -189,15 +251,82 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 4px 8px;
-      font-size: 0.8rem;
+      padding: 4px 6px;
+      font-size: 0.76rem;
+    }
+
+    .ab-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.75rem;
+      color: var(--muted);
     }
 
     .shortcuts-hint {
-      margin-top: 1.1rem;
-      font-size: 0.74rem;
+      margin-top: 0.85rem;
+      font-size: 0.7rem;
       color: var(--muted);
       text-align: center;
+    }
+
+    /* Hide keyboard hints on touch devices */
+    @media (hover: none) and (pointer: coarse) {
+      .shortcuts-hint { display: none; }
+    }
+
+    /* =============================================
+       MOBILE / SHORT LANDSCAPE COCKPIT LAYOUT
+       ============================================= */
+    @media (orientation: landscape) and (max-height: 560px) {
+      body {
+        padding: 0.5rem;
+        padding-left: max(0.75rem, env(safe-area-inset-left));
+        padding-right: max(0.75rem, env(safe-area-inset-right));
+      }
+      .deck {
+        max-width: 920px;
+        padding: 0.85rem 1.1rem;
+        border-radius: 14px;
+      }
+      .top-bar {
+        margin-bottom: 0.6rem;
+      }
+      .deck-body {
+        grid-template-columns: 1fr 1.25fr;
+        gap: 1.1rem;
+        align-items: stretch;
+      }
+      .viz-box {
+        height: 100%;
+        min-height: 175px;
+      }
+      .track-title { font-size: 1.05rem; }
+      .track-meta { margin-bottom: 0.45rem; }
+      .seek-wrap { margin-bottom: 0.55rem; }
+      .transport {
+        margin-bottom: 0.55rem;
+        gap: 0.5rem;
+      }
+      .btn-play {
+        width: 44px;
+        height: 44px;
+      }
+      .sub-controls {
+        padding-top: 0.55rem;
+        gap: 0.45rem;
+      }
+      .shortcuts-hint { display: none; }
+      .drawer {
+        padding: 0.85rem 1rem;
+      }
+      .eq-bands {
+        padding: 0.75rem 0.4rem;
+      }
+      .eq-band input[type="range"] {
+        height: 105px;
+      }
     }
 
     /* Backdrop & Drawers */
@@ -220,14 +349,15 @@
       position: fixed;
       top: 0;
       bottom: 0;
-      width: min(410px, 92vw);
+      width: min(390px, 90vw);
       background: var(--surface);
       border: 1px solid var(--border);
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
       z-index: 40;
       display: flex;
       flex-direction: column;
-      padding: 1.35rem;
+      padding: 1.2rem;
+      overflow-y: auto;
       transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
@@ -251,11 +381,11 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 0.9rem;
+      padding-bottom: 0.75rem;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 1rem;
+      margin-bottom: 0.85rem;
     }
-    .drawer-title { font-weight: 700; font-size: 0.95rem; }
+    .drawer-title { font-weight: 700; font-size: 0.92rem; }
     .close-btn { padding: 4px 10px; font-size: 0.85rem; }
 
     /* EQ inside Drawer */
@@ -264,32 +394,32 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      margin-bottom: 1.25rem;
+      margin-bottom: 1rem;
     }
-    .eq-preset-row select { flex: 1; padding: 7px 10px; }
+    .eq-preset-row select { flex: 1; padding: 6px 10px; }
 
     .eq-bands {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
-      gap: 10px;
+      gap: 8px;
       text-align: center;
       background: #12141a;
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 1.25rem 0.5rem;
+      padding: 1.1rem 0.4rem;
     }
     .eq-band {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
-      font-size: 0.75rem;
+      gap: 6px;
+      font-size: 0.72rem;
       color: var(--muted);
     }
     .eq-band input[type="range"] {
       writing-mode: vertical-lr;
       direction: rtl;
-      height: 150px;
+      height: 140px;
       width: 22px;
     }
 
@@ -297,19 +427,19 @@
     .library-bar {
       display: flex;
       gap: 8px;
-      margin-bottom: 0.75rem;
+      margin-bottom: 0.65rem;
       flex-wrap: wrap;
     }
     .library-bar button { flex: 1; }
 
     .folder-status {
-      font-size: 0.76rem;
+      font-size: 0.74rem;
       color: var(--muted);
       background: #12141a;
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 0.55rem 0.75rem;
-      margin-bottom: 0.85rem;
+      padding: 0.5rem 0.7rem;
+      margin-bottom: 0.75rem;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -319,16 +449,17 @@
     .playlist-tools {
       display: flex;
       gap: 8px;
-      margin-bottom: 0.75rem;
+      margin-bottom: 0.65rem;
     }
     .search-input {
       flex: 1;
+      min-width: 0;
       background: var(--surface-2);
       border: 1px solid var(--border);
       color: var(--text);
-      padding: 0.5rem 0.75rem;
+      padding: 0.45rem 0.7rem;
       border-radius: 8px;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
     }
 
     .playlist {
@@ -346,12 +477,12 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 0.65rem 0.8rem;
+      padding: 0.6rem 0.75rem;
       background: var(--surface-2);
       border: 1px solid transparent;
       border-radius: 10px;
       cursor: pointer;
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       gap: 8px;
     }
     .track-item:hover { border-color: var(--border); }
@@ -359,10 +490,7 @@
       border-color: var(--accent);
       background: var(--accent-glow);
     }
-    .track-info {
-      min-width: 0;
-      flex: 1;
-    }
+    .track-info { min-width: 0; flex: 1; }
     .track-item-name {
       white-space: nowrap;
       overflow: hidden;
@@ -370,7 +498,7 @@
       font-weight: 500;
     }
     .track-item-sub {
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       color: var(--muted);
       white-space: nowrap;
       overflow: hidden;
@@ -413,7 +541,7 @@
 
   <div class="eq-bands" id="eqBands"></div>
 
-  <p style="font-size:0.76rem; color:var(--muted); margin-top:1rem; line-height:1.45;">
+  <p style="font-size:0.74rem; color:var(--muted); margin-top:0.85rem; line-height:1.45;">
     Adjust bands from <b>-12dB</b> to <b>+12dB</b> in real time. Changes apply immediately to your active audio output.
   </p>
 </aside>
@@ -432,10 +560,9 @@
 
   <div class="folder-status">
     <span id="folderStatusText">No linked folder yet</span>
-    <span id="trackCountBadge" style="color:var(--accent); font-weight:600;">0 songs</span>
+    <span id="trackCountBadge" style="color:var(--accent); font-weight:600; white-space:nowrap;">0 songs</span>
   </div>
 
-  <!-- Fallback folder/file input for browsers without showDirectoryPicker -->
   <input type="file" id="fallbackFolderInput" webkitdirectory directory multiple accept="audio/*" hidden>
 
   <div class="playlist-tools">
@@ -451,77 +578,87 @@
   <div class="top-bar">
     <div class="brand">◈ AURA<span>DECK</span></div>
     <div class="drawer-triggers">
-      <button id="openEqBtn">🎚 EQ Drawer</button>
-      <button id="openLibBtn">🎵 Songs Drawer</button>
+      <button id="openEqBtn">🎚 EQ</button>
+      <button id="openLibBtn">🎵 Songs</button>
     </div>
   </div>
 
-  <div class="viz-box">
-    <canvas id="visualizer"></canvas>
-    <button class="viz-toggle" id="vizModeBtn">Mode: Spectrum</button>
-  </div>
-
-  <div class="track-meta">
-    <div class="track-title" id="trackTitle">No Track Loaded</div>
-    <div class="track-sub">
-      <span id="trackIndex">Track 0 / 0</span>
-      <span id="audioFormat">—</span>
-    </div>
-  </div>
-
-  <div class="seek-wrap">
-    <div class="progress-bar" id="progressBar">
-      <div class="ab-marker" id="abMarker"></div>
-      <div class="progress-fill" id="progressFill"></div>
-    </div>
-    <div class="time-row">
-      <span id="currentTime">0:00</span>
-      <span id="remainingTime">-0:00</span>
-      <span id="totalTime">0:00</span>
-    </div>
-  </div>
-
-  <div class="transport">
-    <button id="shuffleBtn" title="Shuffle">⇄</button>
-    <button id="prevBtn" title="Previous (P)">⏮</button>
-    <button class="btn-play" id="playPauseBtn" title="Play/Pause (Space)">▶</button>
-    <button id="nextBtn" title="Next (N)">⏭</button>
-    <button id="loopBtn" title="Loop Mode">↻ Off</button>
-  </div>
-
-  <div class="sub-controls">
-    <div class="control-group">
-      <button id="muteBtn" style="padding:4px 8px;">🔊</button>
-      <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.85">
-      <span id="volLabel" style="min-width:34px;">85%</span>
+  <div class="deck-body">
+    <!-- Left column in landscape: Visualizer -->
+    <div class="viz-box">
+      <canvas id="visualizer"></canvas>
+      <button class="viz-toggle" id="vizModeBtn">Mode: Spectrum</button>
     </div>
 
-    <div class="control-group" style="justify-content: flex-end;">
-      <span>Speed:</span>
-      <select id="speedSelect">
-        <option value="0.5">0.5x</option>
-        <option value="0.75">0.75x</option>
-        <option value="1" selected>1.0x</option>
-        <option value="1.25">1.25x</option>
-        <option value="1.5">1.5x</option>
-        <option value="2">2.0x</option>
-      </select>
-      <span>Sleep:</span>
-      <select id="sleepSelect">
-        <option value="0">Off</option>
-        <option value="5">5m</option>
-        <option value="15">15m</option>
-        <option value="30">30m</option>
-        <option value="60">60m</option>
-      </select>
-    </div>
-
-    <div class="control-group" style="grid-column: span 2; justify-content: space-between;">
-      <div>
-        <button id="abBtn">A-B Loop: Off</button>
-        <span id="abInfo" style="margin-left:8px; font-size:0.75rem;"></span>
+    <!-- Right column in landscape: Track + Controls -->
+    <div class="controls-col">
+      <div class="track-meta">
+        <div class="track-title" id="trackTitle">No Track Loaded</div>
+        <div class="track-sub">
+          <span id="trackIndex">Track 0 / 0</span>
+          <span id="audioFormat">—</span>
+        </div>
       </div>
-      <span id="sleepStatus" style="font-size:0.75rem;">Sleep: Off</span>
+
+      <div class="seek-wrap">
+        <div class="progress-bar" id="progressBar">
+          <div class="ab-marker" id="abMarker"></div>
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="time-row">
+          <span id="currentTime">0:00</span>
+          <span id="remainingTime">-0:00</span>
+          <span id="totalTime">0:00</span>
+        </div>
+      </div>
+
+      <div class="transport">
+        <button id="shuffleBtn" title="Shuffle">⇄</button>
+        <button id="prevBtn" title="Previous (P)">⏮</button>
+        <button class="btn-play" id="playPauseBtn" title="Play/Pause (Space)">▶</button>
+        <button id="nextBtn" title="Next (N)">⏭</button>
+        <button id="loopBtn" title="Loop Mode">↻ Off</button>
+      </div>
+
+      <div class="sub-controls">
+        <div class="volume-row">
+          <button id="muteBtn" style="padding:4px 8px;">🔊</button>
+          <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.85">
+          <span id="volLabel" style="min-width:34px; text-align:right; font-size:0.78rem; color:var(--muted);">85%</span>
+        </div>
+
+        <div class="options-row">
+          <div class="select-group">
+            <span>Speed:</span>
+            <select id="speedSelect">
+              <option value="0.5">0.5x</option>
+              <option value="0.75">0.75x</option>
+              <option value="1" selected>1.0x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+              <option value="2">2.0x</option>
+            </select>
+          </div>
+          <div class="select-group">
+            <span>Sleep:</span>
+            <select id="sleepSelect">
+              <option value="0">Off</option>
+              <option value="5">5m</option>
+              <option value="15">15m</option>
+              <option value="30">30m</option>
+              <option value="60">60m</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="ab-row">
+          <div>
+            <button id="abBtn" style="padding:4px 9px; font-size:0.75rem;">A-B Loop: Off</button>
+            <span id="abInfo" style="margin-left:6px;"></span>
+          </div>
+          <span id="sleepStatus">Sleep: Off</span>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -565,9 +702,7 @@
 
   document.getElementById('openEqBtn').addEventListener('click', () => openDrawer(eqDrawer));
   document.getElementById('openLibBtn').addEventListener('click', () => openDrawer(libraryDrawer));
-  document.querySelectorAll('[data-close]').forEach(btn => {
-    btn.addEventListener('click', closeAllDrawers);
-  });
+  document.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', closeAllDrawers));
   backdrop.addEventListener('click', closeAllDrawers);
 
   // --- INDEXEDDB FOR PERSISTENT FOLDER HANDLE ---
@@ -632,7 +767,7 @@
         perm = await dirHandle.requestPermission({ mode: 'read' });
       }
       if (perm !== 'granted') {
-        document.getElementById('folderStatusText').textContent = 'Permission needed — click Auto-Load Folder';
+        document.getElementById('folderStatusText').textContent = 'Permission needed — tap Auto-Load Folder';
         return;
       }
     }
@@ -654,12 +789,9 @@
     document.getElementById('trackCountBadge').textContent = `${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'}`;
     renderPlaylist();
     updateMeta();
-    if (tracks.length > 0) {
-      loadTrack(0, false);
-    }
+    if (tracks.length > 0) loadTrack(0, false);
   }
 
-  // Link Folder button (File System Access API with fallback)
   const fallbackFolderInput = document.getElementById('fallbackFolderInput');
 
   document.getElementById('linkFolderBtn').addEventListener('click', async () => {
@@ -670,9 +802,7 @@
         await saveDirectoryHandle(handle);
         await loadFromDirectoryHandle(handle, true);
       } catch (err) {
-        if (err && err.name !== 'AbortError') {
-          fallbackFolderInput.click();
-        }
+        if (err && err.name !== 'AbortError') fallbackFolderInput.click();
       }
     } else {
       fallbackFolderInput.click();
@@ -680,11 +810,8 @@
   });
 
   document.getElementById('rescanBtn').addEventListener('click', async () => {
-    if (savedDirHandle) {
-      await loadFromDirectoryHandle(savedDirHandle, true);
-    } else {
-      fallbackFolderInput.click();
-    }
+    if (savedDirHandle) await loadFromDirectoryHandle(savedDirHandle, true);
+    else fallbackFolderInput.click();
   });
 
   fallbackFolderInput.addEventListener('change', (e) => {
@@ -705,17 +832,14 @@
     replacePlaylistWithTracks(tracks, 'Scanned Folder');
   });
 
-  // Automatically check saved folder on startup
   window.addEventListener('DOMContentLoaded', async () => {
     const existingHandle = await getSavedDirectoryHandle();
     if (existingHandle) {
       savedDirHandle = existingHandle;
-      document.getElementById('folderStatusText').textContent = `Saved: ${existingHandle.name} (click Auto-Load/Rescan if prompted)`;
+      document.getElementById('folderStatusText').textContent = `Saved: ${existingHandle.name} (tap Rescan if prompted)`;
       try {
         const perm = existingHandle.queryPermission ? await existingHandle.queryPermission({ mode: 'read' }) : 'prompt';
-        if (perm === 'granted') {
-          await loadFromDirectoryHandle(existingHandle, false);
-        }
+        if (perm === 'granted') await loadFromDirectoryHandle(existingHandle, false);
       } catch (_) {}
     }
   });
@@ -757,12 +881,9 @@
     });
 
     sourceNode.connect(filters[0]);
-    for (let i = 0; i < filters.length - 1; i++) {
-      filters[i].connect(filters[i + 1]);
-    }
+    for (let i = 0; i < filters.length - 1; i++) filters[i].connect(filters[i + 1]);
     filters[filters.length - 1].connect(analyser);
     analyser.connect(audioCtx.destination);
-
     renderVisualizer();
   }
 
@@ -800,7 +921,7 @@
     document.getElementById('eqPreset').dispatchEvent(new Event('change'));
   });
 
-  // --- PLAYLIST RENDERING & ACTIONS ---
+  // --- PLAYLIST ---
   const playlistEl = document.getElementById('playlistEl');
 
   function renderPlaylist() {
@@ -860,11 +981,9 @@
   };
 
   document.getElementById('searchInput').addEventListener('input', renderPlaylist);
-  document.getElementById('clearBtn').addEventListener('click', () => {
-    replacePlaylistWithTracks([], 'Playlist Cleared');
-  });
+  document.getElementById('clearBtn').addEventListener('click', () => replacePlaylistWithTracks([], 'Playlist Cleared'));
 
-  // --- PLAYBACK CONTROLS ---
+  // --- PLAYBACK ---
   function loadTrack(idx, autoplay = false) {
     if (idx < 0 || idx >= playlist.length) return;
     initWebAudio();
@@ -875,9 +994,7 @@
     audio.playbackRate = parseFloat(document.getElementById('speedSelect').value);
     updateMeta();
     renderPlaylist();
-    if (autoplay) {
-      audio.play();
-    }
+    if (autoplay) audio.play();
   }
 
   function updateMeta() {
@@ -907,33 +1024,20 @@
   document.getElementById('nextBtn').addEventListener('click', playNext);
   document.getElementById('prevBtn').addEventListener('click', () => {
     if (!playlist.length) return;
-    if (audio.currentTime > 3) {
-      audio.currentTime = 0;
-    } else {
-      const prev = (currentIndex - 1 + playlist.length) % playlist.length;
-      loadTrack(prev, true);
-    }
+    if (audio.currentTime > 3) audio.currentTime = 0;
+    else loadTrack((currentIndex - 1 + playlist.length) % playlist.length, true);
   });
 
   function playNext() {
     if (!playlist.length) return;
-    if (isShuffle) {
-      const next = Math.floor(Math.random() * playlist.length);
-      loadTrack(next, true);
-    } else if (currentIndex + 1 < playlist.length) {
-      loadTrack(currentIndex + 1, true);
-    } else if (loopMode === 1) {
-      loadTrack(0, true);
-    }
+    if (isShuffle) loadTrack(Math.floor(Math.random() * playlist.length), true);
+    else if (currentIndex + 1 < playlist.length) loadTrack(currentIndex + 1, true);
+    else if (loopMode === 1) loadTrack(0, true);
   }
 
   audio.addEventListener('ended', () => {
-    if (loopMode === 2) {
-      audio.currentTime = 0;
-      audio.play();
-    } else {
-      playNext();
-    }
+    if (loopMode === 2) { audio.currentTime = 0; audio.play(); }
+    else playNext();
   });
 
   const shuffleBtn = document.getElementById('shuffleBtn');
@@ -945,8 +1049,7 @@
   const loopBtn = document.getElementById('loopBtn');
   loopBtn.addEventListener('click', () => {
     loopMode = (loopMode + 1) % 3;
-    const labels = ['↻ Off', '↻ All', '↻ One'];
-    loopBtn.textContent = labels[loopMode];
+    loopBtn.textContent = ['↻ Off', '↻ All', '↻ One'][loopMode];
     loopBtn.classList.toggle('active', loopMode > 0);
   });
 
@@ -964,11 +1067,8 @@
 
   audio.addEventListener('timeupdate', () => {
     if (!audio.duration) return;
-    if (abState === 2 && audio.currentTime >= pointB) {
-      audio.currentTime = pointA;
-    }
-    const pct = (audio.currentTime / audio.duration) * 100;
-    progressFill.style.width = `${pct}%`;
+    if (abState === 2 && audio.currentTime >= pointB) audio.currentTime = pointA;
+    progressFill.style.width = `${(audio.currentTime / audio.duration) * 100}%`;
     document.getElementById('currentTime').textContent = fmtTime(audio.currentTime);
     document.getElementById('remainingTime').textContent = `-${fmtTime(audio.duration - audio.currentTime)}`;
     document.getElementById('totalTime').textContent = fmtTime(audio.duration);
@@ -1015,7 +1115,7 @@
     }
   });
 
-  // --- VOLUME, SPEED, SLEEP TIMER ---
+  // --- VOLUME, SPEED, SLEEP ---
   const volumeSlider = document.getElementById('volumeSlider');
   const muteBtn = document.getElementById('muteBtn');
   const volLabel = document.getElementById('volLabel');
@@ -1073,7 +1173,6 @@
     const height = canvas.height = canvas.offsetHeight;
     ctx.fillStyle = '#090a0d';
     ctx.fillRect(0, 0, width, height);
-
     if (!analyser) return;
 
     if (vizMode === 'spectrum') {
@@ -1110,22 +1209,12 @@
 
   // --- KEYBOARD SHORTCUTS ---
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      closeAllDrawers();
-      return;
-    }
+    if (e.key === 'Escape') { closeAllDrawers(); return; }
     if (['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
     switch (e.key.toLowerCase()) {
-      case ' ':
-        e.preventDefault();
-        togglePlay();
-        break;
-      case 'arrowright':
-        audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
-        break;
-      case 'arrowleft':
-        audio.currentTime = Math.max(0, audio.currentTime - 5);
-        break;
+      case ' ': e.preventDefault(); togglePlay(); break;
+      case 'arrowright': audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5); break;
+      case 'arrowleft': audio.currentTime = Math.max(0, audio.currentTime - 5); break;
       case 'arrowup':
         e.preventDefault();
         volumeSlider.value = Math.min(1, parseFloat(volumeSlider.value) + 0.05);
@@ -1136,15 +1225,9 @@
         volumeSlider.value = Math.max(0, parseFloat(volumeSlider.value) - 0.05);
         volumeSlider.dispatchEvent(new Event('input'));
         break;
-      case 'm':
-        muteBtn.click();
-        break;
-      case 'n':
-        playNext();
-        break;
-      case 'p':
-        document.getElementById('prevBtn').click();
-        break;
+      case 'm': muteBtn.click(); break;
+      case 'n': playNext(); break;
+      case 'p': document.getElementById('prevBtn').click(); break;
     }
   });
 </script>
