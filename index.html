@@ -1,2087 +1,910 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Audio Splitter & Editor</title>
-<style>
-  :root {
-    --bg: #0b0e13;
-    --card: #131820;
-    --border: #262f3d;
-    --text: #f3f6fa;
-    --muted: #8b95a5;
-    --accent: #00e676;
-    --accent-dim: rgba(0, 230, 118, 0.14);
-    --wave: #48cae4;
-    --warn: #ffab00;
-    --danger: #ff5252;
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0; padding: 12px;
-    background: var(--bg); color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    min-height: 100vh; display: flex; flex-direction: column;
-  }
-  header {
-    display: flex; justify-content: space-between; align-items: center;
-    margin-bottom: 10px; gap: 6px; flex-wrap: wrap;
-  }
-  h1 { font-size: 1.02rem; margin: 0; color: var(--accent); letter-spacing: 0.4px; }
-  .status-pill {
-    font-size: 0.72rem; padding: 3px 8px; border-radius: 12px;
-    background: #1c222d; color: var(--muted); border: 1px solid var(--border);
-  }
-  .panel {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: 12px; padding: 10px; margin-bottom: 10px;
-  }
-  .notif {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    background: rgba(72, 202, 228, 0.08); border: 1px solid rgba(72, 202, 228, 0.25);
-    border-radius: 10px; padding: 7px 10px; margin-bottom: 10px; font-size: 0.76rem;
-    min-height: 36px;
-  }
-  .notif.ok { background: rgba(0, 230, 118, 0.1); border-color: rgba(0, 230, 118, 0.4); }
-  .notif.err { background: rgba(255, 82, 82, 0.12); border-color: rgba(255, 82, 82, 0.45); }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AuraDeck — Complete Audio Player</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #181b22;
+      --surface-2: #222630;
+      --border: #2e3442;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.25);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --danger: #f43f5e;
+    }
 
-  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .btn {
-    background: #1c222d; color: var(--text); border: 1px solid var(--border);
-    border-radius: 8px; padding: 9px 11px; font-size: 0.82rem; font-weight: 600;
-    cursor: pointer; text-align: center;
-  }
-  .btn:disabled { opacity: 0.38; cursor: not-allowed; }
-  .btn:active:not(:disabled) { transform: scale(0.97); }
-  .btn-primary { background: var(--accent); color: #000; border: none; }
-  .btn-warn { background: var(--warn); color: #000; border: none; }
-  .btn-blue { background: var(--wave); color: #000; border: none; }
-  .btn-marker { background: #e879f9; color: #000; border: none; }
-  .btn-danger { background: rgba(255, 82, 82, 0.15); color: var(--danger); border-color: var(--danger); }
-  .btn-sm { padding: 6px 9px; font-size: 0.74rem; }
+    * { box-sizing: border-box; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 1.5rem;
+    }
 
-  #fileName {
-    flex: 1; font-size: 0.82rem; color: var(--muted);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .wave-box {
-    position: relative; width: 100%; height: 196px;
-    background: #080b10; border: 1px solid var(--border);
-    border-radius: 8px; overflow: hidden;
-    touch-action: none; cursor: grab;
-  }
-  .wave-box.dragging { cursor: grabbing; border-color: #ffffff; }
-  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .app {
+      width: 100%;
+      max-width: 1050px;
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 1.5rem;
+      align-items: start;
+    }
 
-  .pop-toolbar {
-    display: none;
-    margin-top: 8px;
-    padding: 8px;
-    border-radius: 10px;
-    background: linear-gradient(180deg, rgba(72, 202, 228, 0.14), rgba(19, 24, 32, 0.96));
-    border: 1px solid rgba(72, 202, 228, 0.55);
-    animation: popIn 0.14s ease-out;
-  }
-  .pop-toolbar.visible { display: block; }
-  @keyframes popIn {
-    from { opacity: 0; transform: translateY(-4px) scale(0.99); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-  }
-  .pop-toolbar-head {
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 0.72rem; color: var(--wave); font-weight: 700;
-    margin-bottom: 6px; gap: 6px;
-  }
-  .pop-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 5px;
-  }
-  .pop-btn {
-    background: #171e29; color: var(--text); border: 1px solid #2d3848;
-    border-radius: 7px; padding: 8px 6px; font-size: 0.72rem; font-weight: 700;
-    cursor: pointer; line-height: 1.2;
-  }
-  .pop-btn.active-fx {
-    background: rgba(0, 230, 118, 0.2); border-color: var(--accent); color: var(--accent);
-  }
-  .pop-btn.danger-fx {
-    background: rgba(255, 82, 82, 0.16); border-color: var(--danger); color: var(--danger);
-  }
-  .pop-btn:active { transform: scale(0.96); }
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; }
+    }
 
-  .modal-backdrop {
-    display: none; position: fixed; inset: 0; z-index: 50;
-    background: rgba(0, 0, 0, 0.72); align-items: center; justify-content: center; padding: 16px;
-  }
-  .modal-backdrop.open { display: flex; }
-  .modal-card {
-    width: 100%; max-width: 340px; background: var(--card);
-    border: 1px solid var(--border); border-radius: 14px; padding: 14px;
-  }
-  .modal-head {
-    display: flex; justify-content: space-between; align-items: center;
-    margin-bottom: 12px; font-weight: 700; font-size: 0.9rem; color: var(--wave);
-  }
-  .fader-row { margin-bottom: 12px; font-size: 0.8rem; }
-  .fader-label { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.5rem;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+    }
 
-  .meta-bar {
-    display: flex; justify-content: space-between; align-items: center;
-    margin-top: 7px; font-family: monospace; font-size: 0.82rem; color: var(--wave);
-  }
-  .transport-center {
-    display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 8px;
-  }
-  .play-toggle-btn {
-    width: 64px; height: 42px; border-radius: 10px; font-size: 1.15rem;
-    display: inline-flex; align-items: center; justify-content: center;
-  }
-  .marker-bar {
-    display: flex; justify-content: space-between; align-items: center; gap: 6px;
-    margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
-    font-size: 0.76rem; flex-wrap: wrap;
-  }
-  .marker-pill {
-    padding: 5px 10px; border-radius: 14px; font-weight: 700;
-    background: rgba(232, 121, 249, 0.16); color: #e879f9;
-    border: 1px solid rgba(232, 121, 249, 0.5);
-    font-family: monospace; cursor: pointer;
-  }
-  .marker-pill.appeared {
-    background: rgba(0, 230, 118, 0.22); color: var(--accent);
-    border-color: var(--accent);
-  }
-  .seg-list {
-    display: flex; flex-direction: column; gap: 8px;
-    max-height: 42vh; overflow-y: auto;
-  }
-  .seg-card {
-    background: #0d1117; border: 1px solid var(--border);
-    border-radius: 10px; padding: 10px;
-  }
-  .seg-card.selected { border-color: var(--accent); background: var(--accent-dim); }
-  .seg-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .seg-title-input {
-    flex: 1; background: transparent; border: 1px solid transparent;
-    color: var(--text); font-weight: 700; font-size: 0.9rem;
-    padding: 4px 6px; border-radius: 6px; min-width: 0;
-  }
-  .seg-title-input:focus { background: #161b22; border-color: var(--accent); outline: none; }
-  .seg-time { font-family: monospace; font-size: 0.75rem; color: var(--muted); margin: 4px 0 8px 6px; }
-  .seg-reached-note { font-size: 0.72rem; color: var(--accent); font-weight: 700; margin: 0 0 8px 6px; }
-  .seg-controls {
-    display: grid; grid-template-columns: 1fr auto; gap: 8px;
-    align-items: center; background: rgba(255,255,255,0.02);
-    padding: 6px 8px; border-radius: 8px; margin-bottom: 8px; font-size: 0.74rem;
-  }
-  .seg-controls label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
-  input[type="range"] { width: 100%; accent-color: var(--accent); }
-  .seg-actions { display: flex; gap: 5px; flex-wrap: wrap; }
-  footer {
-    text-align: center; margin-top: auto; padding-top: 12px;
-    font-size: 0.72rem; font-style: italic; color: var(--muted);
-  }
-</style>
+    /* Header & Visualizer */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+
+    .brand { font-weight: 700; letter-spacing: 0.5px; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
+    .brand span { color: var(--accent); }
+
+    .viz-box {
+      position: relative;
+      background: #090a0d;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin-bottom: 1.25rem;
+    }
+
+    canvas { width: 100%; height: 130px; display: block; }
+
+    .viz-toggle {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: rgba(24, 27, 34, 0.85);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.72rem;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .viz-toggle:hover { color: var(--text); border-color: var(--accent); }
+
+    /* Track Info */
+    .track-meta { margin-bottom: 1rem; }
+    .track-title { font-size: 1.25rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .track-sub { font-size: 0.85rem; color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; }
+
+    /* Seek Bar */
+    .seek-wrap { margin-bottom: 1.25rem; }
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: var(--surface-2);
+      border-radius: 99px;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #0284c7, var(--accent));
+      border-radius: 99px;
+      pointer-events: none;
+    }
+    .ab-marker {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      background: rgba(244, 63, 94, 0.35);
+      border-left: 2px solid var(--danger);
+      border-right: 2px solid var(--danger);
+      pointer-events: none;
+      display: none;
+    }
+    .time-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Main Controls */
+    .transport {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 0.85rem;
+      margin-bottom: 1.25rem;
+    }
+
+    button {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.55rem 0.85rem;
+      cursor: pointer;
+      font-size: 0.85rem;
+      transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active { background: var(--accent-glow); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+    .btn-play {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #090a0d;
+      font-weight: 800;
+      font-size: 1.1rem;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+    .btn-play:hover { transform: scale(1.05); }
+
+    /* Secondary Controls (Volume, Speed, A-B, Sleep) */
+    .sub-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      margin-bottom: 1.25rem;
+    }
+
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    input[type="range"] {
+      accent-color: var(--accent);
+      cursor: pointer;
+      width: 100%;
+    }
+
+    select {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 0.8rem;
+    }
+
+    /* 5-Band EQ */
+    .eq-section {
+      background: #12141a;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+    }
+    .eq-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.75rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .eq-bands {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      text-align: center;
+    }
+    .eq-band {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    .eq-band input[type="range"] {
+      writing-mode: vertical-lr;
+      direction: rtl;
+      height: 75px;
+      width: 18px;
+    }
+
+    /* Playlist Panel */
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 1.1rem;
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+      cursor: pointer;
+      transition: 0.15s;
+      margin-bottom: 1rem;
+    }
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-glow);
+      color: var(--text);
+    }
+
+    .playlist-tools {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 0.85rem;
+    }
+    .search-input {
+      flex: 1;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      font-size: 0.85rem;
+    }
+
+    .playlist {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      max-height: 440px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .track-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.65rem 0.85rem;
+      background: var(--surface-2);
+      border: 1px solid transparent;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      gap: 8px;
+    }
+    .track-item:hover { border-color: var(--border); }
+    .track-item.active {
+      border-color: var(--accent);
+      background: var(--accent-glow);
+    }
+    .track-item-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+    .track-actions { display: flex; gap: 4px; }
+    .icon-btn {
+      padding: 2px 6px;
+      font-size: 0.75rem;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+    }
+    .icon-btn:hover { color: var(--text); }
+    .icon-btn.del:hover { color: var(--danger); }
+
+    .shortcuts-hint {
+      margin-top: 1rem;
+      font-size: 0.74rem;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
 </head>
 <body>
 
-<header>
-  <h1>MP3 SPLITTER & EDITOR</h1>
-  <div class="row" style="gap:4px;">
-    <button class="btn btn-sm" id="undoBtn" type="button" disabled>↶ Undo</button>
-    <button class="btn btn-sm" id="redoBtn" type="button" disabled>↷ Redo</button>
-    <span class="status-pill" id="saveStatus">Ready</span>
-  </div>
-</header>
+<div class="app">
+  <!-- LEFT: PLAYER & DSP -->
+  <div class="card">
+    <div class="top-bar">
+      <div class="brand">◈ AURA<span>DECK</span> PRO</div>
+      <div style="font-size:0.78rem; color:var(--muted);" id="sleepStatus">Sleep Timer: Off</div>
+    </div>
 
-<div class="notif" id="notifBox">
-  <span id="notifMsg"></span>
-  <button class="btn btn-blue btn-sm" id="browseMp3Btn" type="button">📂 Browse MP3</button>
+    <div class="viz-box">
+      <canvas id="visualizer"></canvas>
+      <button class="viz-toggle" id="vizModeBtn">Mode: Spectrum</button>
+    </div>
+
+    <div class="track-meta">
+      <div class="track-title" id="trackTitle">No Track Loaded</div>
+      <div class="track-sub">
+        <span id="trackIndex">Track 0 / 0</span>
+        <span id="audioFormat">—</span>
+      </div>
+    </div>
+
+    <div class="seek-wrap">
+      <div class="progress-bar" id="progressBar">
+        <div class="ab-marker" id="abMarker"></div>
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="time-row">
+        <span id="currentTime">0:00</span>
+        <span id="remainingTime">-0:00</span>
+        <span id="totalTime">0:00</span>
+      </div>
+    </div>
+
+    <div class="transport">
+      <button id="shuffleBtn" title="Shuffle">⇄</button>
+      <button id="prevBtn" title="Previous (P)">⏮</button>
+      <button class="btn-play" id="playPauseBtn" title="Play/Pause (Space)">▶</button>
+      <button id="nextBtn" title="Next (N)">⏭</button>
+      <button id="loopBtn" title="Loop Mode">↻ Off</button>
+    </div>
+
+    <div class="sub-controls">
+      <div class="control-group">
+        <button id="muteBtn" style="padding:4px 8px;">🔊</button>
+        <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.85">
+        <span id="volLabel" style="min-width:34px;">85%</span>
+      </div>
+
+      <div class="control-group" style="justify-content: flex-end;">
+        <span>Speed:</span>
+        <select id="speedSelect">
+          <option value="0.5">0.5x</option>
+          <option value="0.75">0.75x</option>
+          <option value="1" selected>1.0x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2.0x</option>
+        </select>
+        <span>Sleep:</span>
+        <select id="sleepSelect">
+          <option value="0">Off</option>
+          <option value="5">5m</option>
+          <option value="15">15m</option>
+          <option value="30">30m</option>
+          <option value="60">60m</option>
+        </select>
+      </div>
+
+      <div class="control-group" style="grid-column: span 2; justify-content: space-between;">
+        <div>
+          <button id="abBtn">A-B Loop: Off</button>
+          <span id="abInfo" style="margin-left:8px; font-size:0.75rem;"></span>
+        </div>
+        <button id="resetEqBtn">Reset EQ</button>
+      </div>
+    </div>
+
+    <!-- 5-BAND EQUALIZER -->
+    <div class="eq-section">
+      <div class="eq-header">
+        <span>5-BAND GRAPHIC EQUALIZER</span>
+        <select id="eqPreset">
+          <option value="flat">Preset: Flat</option>
+          <option value="bass">Bass Boost</option>
+          <option value="vocal">Vocal Clarity</option>
+          <option value="rock">Rock / Punch</option>
+          <option value="electronic">Electronic</option>
+        </select>
+      </div>
+      <div class="eq-bands" id="eqBands"></div>
+    </div>
+
+    <div class="shortcuts-hint">
+      Shortcuts: <b>Space</b> Play/Pause • <b>←/→</b> Seek 5s • <b>↑/↓</b> Volume • <b>M</b> Mute • <b>N/P</b> Next/Prev
+    </div>
+  </div>
+
+  <!-- RIGHT: PLAYLIST & QUEUE -->
+  <div class="card">
+    <div class="drop-zone" id="dropZone">
+      <strong>+ Add Audio Files</strong><br>
+      Drag & drop MP3, WAV, FLAC, OGG, M4A here or click to browse
+      <input type="file" id="fileInput" accept="audio/*" multiple hidden>
+    </div>
+
+    <div class="playlist-tools">
+      <input type="text" class="search-input" id="searchInput" placeholder="Search playlist...">
+      <button id="clearBtn" title="Clear Playlist">Clear</button>
+    </div>
+
+    <ul class="playlist" id="playlistEl"></ul>
+  </div>
 </div>
-<input type="file" id="mp3Input" accept="audio/*,.mp3" hidden>
 
-<div class="panel">
-  <div class="row">
-    <div id="fileName">No audio loaded</div>
-    <button class="btn btn-sm" id="exportProjectBtn" type="button">💾 Project</button>
-    <label class="btn btn-sm" for="importProjectInput">📥 Load Proj</label>
-    <input type="file" id="importProjectInput" accept=".json,application/json" hidden>
-  </div>
-</div>
-
-<div class="panel">
-  <div class="wave-box" id="waveBox">
-    <canvas id="waveCanvas"></canvas>
-  </div>
-
-  <div class="pop-toolbar" id="popToolbar">
-    <div class="pop-toolbar-head">
-      <span id="popSelectedLabel">SELECTED WAVE</span>
-      <span id="popFxTags" style="color:var(--accent);font-family:monospace;"></span>
-    </div>
-    <div class="pop-grid">
-      <button class="pop-btn" id="popSplitBtn" type="button">✂ Split</button>
-      <button class="pop-btn" id="popFadeBtn" type="button">🌗 Fade</button>
-      <button class="pop-btn" id="popDupBtn" type="button">⧉ Duplicate</button>
-      <button class="pop-btn" id="popNoVoiceBtn" type="button">🎤 Remove Voice</button>
-      <button class="pop-btn" id="popSepAudioBtn" type="button">🎛 Separate Audio</button>
-      <button class="pop-btn" id="popDenNoiseBtn" type="button">🧹 Reduce Noise</button>
-      <button class="pop-btn danger-fx" id="popDeleteBtn" type="button">🗑 Delete</button>
-      <button class="pop-btn" id="popZoomBadge" type="button" style="color:var(--wave);font-family:monospace;">1.0x</button>
-    </div>
-  </div>
-
-  <div class="meta-bar">
-    <span id="timeReadout">00:00.00 / 00:00.00</span>
-    <span id="segCountReadout">0 Clips</span>
-  </div>
-
-  <div class="transport-center">
-    <button class="btn btn-primary play-toggle-btn" id="playToggleBtn" type="button" title="Play / Pause">⏯️</button>
-  </div>
-
-  <div class="marker-bar">
-    <span class="marker-pill" id="markerStatusPill" title="Tap to jump timeline to marker">◆ MARKER: NONE</span>
-    <div style="display:flex; gap:5px;">
-      <button class="btn btn-marker btn-sm" id="markerBtn" type="button">◆ Marker</button>
-      <button class="btn btn-danger btn-sm" id="removeMarkerBtn" type="button" style="display:none;">✕ Remove</button>
-    </div>
-  </div>
-</div>
-
-<div class="modal-backdrop" id="fadeModal">
-  <div class="modal-card" onclick="event.stopPropagation()">
-    <div class="modal-head">
-      <span>🌗 FADE IN / FADE OUT</span>
-      <button class="btn btn-sm" id="closeFadeModalBtn" type="button">✕</button>
-    </div>
-    <div class="fader-row">
-      <div class="fader-label"><span>Fade In</span><span id="modalFadeInVal">0.0s</span></div>
-      <input type="range" id="modalFadeInSlider" min="0" max="4" step="0.1" value="0">
-    </div>
-    <div class="fader-row">
-      <div class="fader-label"><span>Fade Out</span><span id="modalFadeOutVal">0.0s</span></div>
-      <input type="range" id="modalFadeOutSlider" min="0" max="4" step="0.1" value="0">
-    </div>
-    <div class="row" style="justify-content:flex-end;">
-      <button class="btn btn-sm" id="resetFadeBtn" type="button">Reset</button>
-      <button class="btn btn-sm btn-primary" id="doneFadeBtn" type="button">Done</button>
-    </div>
-  </div>
-</div>
-
-<div class="panel" style="flex:1;">
-  <div class="row" style="justify-content:space-between; margin-bottom:8px;">
-    <strong style="font-size:0.85rem;">TIMELINE CLIPS & LAYERS</strong>
-    <button class="btn btn-blue btn-sm" id="exportAllBtn" type="button">⬇ Export All WAV</button>
-  </div>
-  <div class="seg-list" id="segList"></div>
-</div>
-
-<footer>created by paulm</footer>
+<audio id="audioEl" crossorigin="anonymous"></audio>
 
 <script>
-(() => {
-  const NUM_LAYERS = 3;
-  const RULER_H_CSS = 22;
-  const BASE_PX_PER_SEC = 52;
-  const MAGNET_CATCH_SEC = 0.035;
-  const MAGNET_BREAK_SEC = 0.065;
-  const MAX_HISTORY = 40;
-  const FIXED_WAVE_STEP_SEC = 0.04;
+  // --- STATE ---
+  let playlist = [];
+  let currentIndex = -1;
+  let isShuffle = false;
+  let loopMode = 0; // 0: Off, 1: All, 2: One
+  let vizMode = 'spectrum'; // 'spectrum' | 'wave'
+  let abState = 0; // 0: Off, 1: A set, 2: A & B active
+  let pointA = 0, pointB = 0;
+  let sleepTimeout = null;
 
-  const state = {
-    audioCtx: null,
-    sourceBuffer: null,
-    rawArrayBuffer: null,
-    fixedPeaks: null,
-    fileName: 'Extracted audio',
-    activeNodes: [],
-    isPlaying: false,
-    playStartCtx: 0,
-    playStartCursor: 0,
-    cursorPos: 0,
-    singleClipMode: null,
-    activePlayingSegId: null,
-    selectedSegId: null,
-    // subSelectionMode: null | 'pulled' | 'both'
-    subSelectionMode: null,
-    zoom: 1.0,
-    segments: [],
-    waveMarker: null,
-    kissGlow: null,
-    undoStack: [],
-    redoStack: []
+  // --- WEB AUDIO API & 5-BAND EQ ---
+  let audioCtx, sourceNode, analyser;
+  const eqFreqs = [60, 230, 910, 3600, 14000];
+  const eqLabels = ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'];
+  let filters = [];
+
+  const presets = {
+    flat: [0, 0, 0, 0, 0],
+    bass: [7, 4, 0, 0, 1],
+    vocal: [-2, 0, 4, 5, 2],
+    rock: [5, 2, -2, 3, 5],
+    electronic: [6, 3, -1, 2, 6]
   };
 
-  const notifBox = document.getElementById('notifBox');
-  const notifMsg = document.getElementById('notifMsg');
-  const browseMp3Btn = document.getElementById('browseMp3Btn');
-  const mp3Input = document.getElementById('mp3Input');
-  const fileNameEl = document.getElementById('fileName');
-  const undoBtn = document.getElementById('undoBtn');
-  const redoBtn = document.getElementById('redoBtn');
-  const saveStatus = document.getElementById('saveStatus');
-  const waveBox = document.getElementById('waveBox');
-  const waveCanvas = document.getElementById('waveCanvas');
-  const wctx = waveCanvas.getContext('2d');
+  const audio = document.getElementById('audioEl');
 
-  const popToolbar = document.getElementById('popToolbar');
-  const popSelectedLabel = document.getElementById('popSelectedLabel');
-  const popFxTags = document.getElementById('popFxTags');
-  const popSplitBtn = document.getElementById('popSplitBtn');
-  const popFadeBtn = document.getElementById('popFadeBtn');
-  const popDupBtn = document.getElementById('popDupBtn');
-  const popNoVoiceBtn = document.getElementById('popNoVoiceBtn');
-  const popSepAudioBtn = document.getElementById('popSepAudioBtn');
-  const popDenNoiseBtn = document.getElementById('popDenNoiseBtn');
-  const popDeleteBtn = document.getElementById('popDeleteBtn');
-  const popZoomBadge = document.getElementById('popZoomBadge');
+  function initWebAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return;
+    }
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContext();
+    sourceNode = audioCtx.createMediaElementSource(audio);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
 
-  const fadeModal = document.getElementById('fadeModal');
-  const closeFadeModalBtn = document.getElementById('closeFadeModalBtn');
-  const modalFadeInVal = document.getElementById('modalFadeInVal');
-  const modalFadeInSlider = document.getElementById('modalFadeInSlider');
-  const modalFadeOutVal = document.getElementById('modalFadeOutVal');
-  const modalFadeOutSlider = document.getElementById('modalFadeOutSlider');
-  const resetFadeBtn = document.getElementById('resetFadeBtn');
-  const doneFadeBtn = document.getElementById('doneFadeBtn');
+    filters = eqFreqs.map((freq, i) => {
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = i === 0 ? 'lowshelf' : i === eqFreqs.length - 1 ? 'highshelf' : 'peaking';
+      filter.frequency.value = freq;
+      filter.Q.value = 1.0;
+      filter.gain.value = 0;
+      return filter;
+    });
 
-  const timeReadout = document.getElementById('timeReadout');
-  const segCountReadout = document.getElementById('segCountReadout');
-  const playToggleBtn = document.getElementById('playToggleBtn');
-  const markerStatusPill = document.getElementById('markerStatusPill');
-  const markerBtn = document.getElementById('markerBtn');
-  const removeMarkerBtn = document.getElementById('removeMarkerBtn');
-  const exportAllBtn = document.getElementById('exportAllBtn');
-  const exportProjectBtn = document.getElementById('exportProjectBtn');
-  const importProjectInput = document.getElementById('importProjectInput');
-  const segList = document.getElementById('segList');
+    // Connect chain: source -> filters -> analyser -> destination
+    sourceNode.connect(filters[0]);
+    for (let i = 0; i < filters.length - 1; i++) {
+      filters[i].connect(filters[i + 1]);
+    }
+    filters[filters.length - 1].connect(analyser);
+    analyser.connect(audioCtx.destination);
 
-  function notify(type, msg) {
-    notifBox.className = 'notif' + (type ? ' ' + type : '');
-    notifMsg.textContent = msg || '';
+    renderVisualizer();
   }
 
-  function uid() {
-    return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  // Build EQ UI
+  const eqBandsEl = document.getElementById('eqBands');
+  eqLabels.forEach((label, idx) => {
+    const div = document.createElement('div');
+    div.className = 'eq-band';
+    div.innerHTML = `
+      <span id="eqVal${idx}">0dB</span>
+      <input type="range" id="eqSlider${idx}" min="-12" max="12" step="0.5" value="0">
+      <span>${label}</span>
+    `;
+    eqBandsEl.appendChild(div);
+
+    const slider = div.querySelector('input');
+    slider.addEventListener('input', () => {
+      const val = parseFloat(slider.value);
+      document.getElementById(`eqVal${idx}`).textContent = `${val > 0 ? '+' : ''}${val}dB`;
+      if (filters[idx]) filters[idx].gain.value = val;
+      document.getElementById('eqPreset').value = 'flat';
+    });
+  });
+
+  document.getElementById('eqPreset').addEventListener('change', (e) => {
+    const vals = presets[e.target.value] || presets.flat;
+    vals.forEach((v, idx) => {
+      document.getElementById(`eqSlider${idx}`).value = v;
+      document.getElementById(`eqVal${idx}`).textContent = `${v > 0 ? '+' : ''}${v}dB`;
+      if (filters[idx]) filters[idx].gain.value = v;
+    });
+  });
+
+  document.getElementById('resetEqBtn').addEventListener('click', () => {
+    document.getElementById('eqPreset').value = 'flat';
+    document.getElementById('eqPreset').dispatchEvent(new Event('change'));
+  });
+
+  // --- FILE HANDLING & PLAYLIST ---
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const playlistEl = document.getElementById('playlistEl');
+
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    addFiles(e.dataTransfer.files);
+  });
+  fileInput.addEventListener('change', (e) => addFiles(e.target.files));
+
+  function addFiles(fileList) {
+    const valid = Array.from(fileList).filter(f => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(f.name));
+    valid.forEach(file => {
+      playlist.push({
+        name: file.name.replace(/\.[^/.]+$/, ''),
+        ext: file.name.split('.').pop().toUpperCase(),
+        url: URL.createObjectURL(file)
+      });
+    });
+    renderPlaylist();
+    if (currentIndex === -1 && playlist.length > 0) {
+      loadTrack(0, true);
+    } else {
+      updateMeta();
+    }
   }
+
+  function renderPlaylist() {
+    const query = document.getElementById('searchInput').value.toLowerCase();
+    playlistEl.innerHTML = '';
+    playlist.forEach((track, idx) => {
+      if (!track.name.toLowerCase().includes(query)) return;
+      const li = document.createElement('li');
+      li.className = 'track-item' + (idx === currentIndex ? ' active' : '');
+      li.innerHTML = `
+        <span class="track-item-name">${idx + 1}. ${track.name}</span>
+        <div class="track-actions">
+          <button class="icon-btn" title="Move Up" onclick="moveTrack(event, ${idx}, -1)">↑</button>
+          <button class="icon-btn" title="Move Down" onclick="moveTrack(event, ${idx}, 1)">↓</button>
+          <button class="icon-btn del" title="Remove" onclick="removeTrack(event, ${idx})">✕</button>
+        </div>
+      `;
+      li.addEventListener('click', () => loadTrack(idx, true));
+      playlistEl.appendChild(li);
+    });
+  }
+
+  window.moveTrack = (e, idx, dir) => {
+    e.stopPropagation();
+    const target = idx + dir;
+    if (target < 0 || target >= playlist.length) return;
+    [playlist[idx], playlist[target]] = [playlist[target], playlist[idx]];
+    if (currentIndex === idx) currentIndex = target;
+    else if (currentIndex === target) currentIndex = idx;
+    renderPlaylist();
+    updateMeta();
+  };
+
+  window.removeTrack = (e, idx) => {
+    e.stopPropagation();
+    URL.revokeObjectURL(playlist[idx].url);
+    playlist.splice(idx, 1);
+    if (playlist.length === 0) {
+      currentIndex = -1;
+      audio.pause();
+      audio.src = '';
+      document.getElementById('trackTitle').textContent = 'No Track Loaded';
+    } else if (idx === currentIndex) {
+      loadTrack(idx % playlist.length, !audio.paused);
+    } else if (idx < currentIndex) {
+      currentIndex--;
+    }
+    renderPlaylist();
+    updateMeta();
+  };
+
+  document.getElementById('searchInput').addEventListener('input', renderPlaylist);
+  document.getElementById('clearBtn').addEventListener('click', () => {
+    playlist.forEach(t => URL.revokeObjectURL(t.url));
+    playlist = [];
+    currentIndex = -1;
+    audio.pause();
+    audio.src = '';
+    document.getElementById('trackTitle').textContent = 'No Track Loaded';
+    renderPlaylist();
+    updateMeta();
+  });
+
+  // --- PLAYBACK CONTROLS ---
+  function loadTrack(idx, autoplay = false) {
+    if (idx < 0 || idx >= playlist.length) return;
+    initWebAudio();
+    currentIndex = idx;
+    resetAB();
+    const track = playlist[idx];
+    audio.src = track.url;
+    audio.playbackRate = parseFloat(document.getElementById('speedSelect').value);
+    updateMeta();
+    renderPlaylist();
+    if (autoplay) {
+      audio.play();
+    }
+  }
+
+  function updateMeta() {
+    if (currentIndex >= 0 && playlist[currentIndex]) {
+      document.getElementById('trackTitle').textContent = playlist[currentIndex].name;
+      document.getElementById('trackIndex').textContent = `Track ${currentIndex + 1} / ${playlist.length}`;
+      document.getElementById('audioFormat').textContent = playlist[currentIndex].ext;
+    } else {
+      document.getElementById('trackIndex').textContent = 'Track 0 / 0';
+      document.getElementById('audioFormat').textContent = '—';
+    }
+  }
+
+  const playPauseBtn = document.getElementById('playPauseBtn');
+  playPauseBtn.addEventListener('click', togglePlay);
+
+  function togglePlay() {
+    if (!playlist.length) return;
+    initWebAudio();
+    if (audio.paused) audio.play();
+    else audio.pause();
+  }
+
+  audio.addEventListener('play', () => playPauseBtn.textContent = '⏸');
+  audio.addEventListener('pause', () => playPauseBtn.textContent = '▶');
+
+  document.getElementById('nextBtn').addEventListener('click', playNext);
+  document.getElementById('prevBtn').addEventListener('click', () => {
+    if (!playlist.length) return;
+    if (audio.currentTime > 3) {
+      audio.currentTime = 0;
+    } else {
+      const prev = (currentIndex - 1 + playlist.length) % playlist.length;
+      loadTrack(prev, true);
+    }
+  });
+
+  function playNext() {
+    if (!playlist.length) return;
+    if (isShuffle) {
+      const next = Math.floor(Math.random() * playlist.length);
+      loadTrack(next, true);
+    } else if (currentIndex + 1 < playlist.length) {
+      loadTrack(currentIndex + 1, true);
+    } else if (loopMode === 1) {
+      loadTrack(0, true);
+    }
+  }
+
+  audio.addEventListener('ended', () => {
+    if (loopMode === 2) {
+      audio.currentTime = 0;
+      audio.play();
+    } else {
+      playNext();
+    }
+  });
+
+  // Shuffle & Loop
+  const shuffleBtn = document.getElementById('shuffleBtn');
+  shuffleBtn.addEventListener('click', () => {
+    isShuffle = !isShuffle;
+    shuffleBtn.classList.toggle('active', isShuffle);
+  });
+
+  const loopBtn = document.getElementById('loopBtn');
+  loopBtn.addEventListener('click', () => {
+    loopMode = (loopMode + 1) % 3;
+    const labels = ['↻ Off', '↻ All', '↻ One'];
+    loopBtn.textContent = labels[loopMode];
+    loopBtn.classList.toggle('active', loopMode > 0);
+  });
+
+  // --- SEEK, TIME, A-B LOOP ---
+  const progressBar = document.getElementById('progressBar');
+  const progressFill = document.getElementById('progressFill');
+  const abMarker = document.getElementById('abMarker');
 
   function fmtTime(sec) {
-    if (!isFinite(sec) || sec < 0) sec = 0;
+    if (!isFinite(sec)) return '0:00';
     const m = Math.floor(sec / 60);
     const s = Math.floor(sec % 60);
-    const ms = Math.floor((sec % 1) * 100);
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
   }
 
-  function triggerKissEffect(time, layer, label = 'KISS') {
-    state.kissGlow = { time, layer: layer || 0, alpha: 1.0, label };
-    if (navigator.vibrate) {
-      try { navigator.vibrate(14); } catch (_) {}
+  audio.addEventListener('timeupdate', () => {
+    if (!audio.duration) return;
+    if (abState === 2 && audio.currentTime >= pointB) {
+      audio.currentTime = pointA;
+    }
+    const pct = (audio.currentTime / audio.duration) * 100;
+    progressFill.style.width = `${pct}%`;
+    document.getElementById('currentTime').textContent = fmtTime(audio.currentTime);
+    document.getElementById('remainingTime').textContent = `-${fmtTime(audio.duration - audio.currentTime)}`;
+    document.getElementById('totalTime').textContent = fmtTime(audio.duration);
+  });
+
+  progressBar.addEventListener('click', (e) => {
+    if (!audio.duration) return;
+    const rect = progressBar.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    audio.currentTime = ratio * audio.duration;
+  });
+
+  // A-B Loop Logic
+  const abBtn = document.getElementById('abBtn');
+  const abInfo = document.getElementById('abInfo');
+
+  function resetAB() {
+    abState = 0;
+    abBtn.textContent = 'A-B Loop: Off';
+    abBtn.classList.remove('active');
+    abInfo.textContent = '';
+    abMarker.style.display = 'none';
+  }
+
+  abBtn.addEventListener('click', () => {
+    if (!audio.duration) return;
+    if (abState === 0) {
+      pointA = audio.currentTime;
+      abState = 1;
+      abBtn.textContent = 'Set Point B';
+      abBtn.classList.add('active');
+      abInfo.textContent = `A: ${fmtTime(pointA)}`;
+    } else if (abState === 1) {
+      pointB = audio.currentTime;
+      if (pointB <= pointA) { resetAB(); return; }
+      abState = 2;
+      abBtn.textContent = 'Clear A-B';
+      abInfo.textContent = `${fmtTime(pointA)} → ${fmtTime(pointB)}`;
+      abMarker.style.display = 'block';
+      abMarker.style.left = `${(pointA / audio.duration) * 100}%`;
+      abMarker.style.width = `${((pointB - pointA) / audio.duration) * 100}%`;
+      audio.currentTime = pointA;
+    } else {
+      resetAB();
+    }
+  });
+
+  // --- VOLUME, SPEED, SLEEP TIMER ---
+  const volumeSlider = document.getElementById('volumeSlider');
+  const muteBtn = document.getElementById('muteBtn');
+  const volLabel = document.getElementById('volLabel');
+
+  volumeSlider.addEventListener('input', () => {
+    audio.volume = parseFloat(volumeSlider.value);
+    audio.muted = false;
+    updateVolUI();
+  });
+
+  muteBtn.addEventListener('click', () => {
+    audio.muted = !audio.muted;
+    updateVolUI();
+  });
+
+  function updateVolUI() {
+    const v = audio.muted ? 0 : Math.round(audio.volume * 100);
+    volLabel.textContent = `${v}%`;
+    muteBtn.textContent = v === 0 ? '🔇' : v < 50 ? '🔉' : '🔊';
+  }
+
+  document.getElementById('speedSelect').addEventListener('change', (e) => {
+    audio.playbackRate = parseFloat(e.target.value);
+  });
+
+  document.getElementById('sleepSelect').addEventListener('change', (e) => {
+    clearTimeout(sleepTimeout);
+    const mins = parseInt(e.target.value, 10);
+    const status = document.getElementById('sleepStatus');
+    if (mins > 0) {
+      status.textContent = `Sleep Timer: ${mins}m`;
+      sleepTimeout = setTimeout(() => {
+        audio.pause();
+        status.textContent = 'Sleep Timer: Triggered';
+        document.getElementById('sleepSelect').value = '0';
+      }, mins * 60 * 1000);
+    } else {
+      status.textContent = 'Sleep Timer: Off';
+    }
+  });
+
+  // --- VISUALIZER ---
+  const canvas = document.getElementById('visualizer');
+  const ctx = canvas.getContext('2d');
+  const vizModeBtn = document.getElementById('vizModeBtn');
+
+  vizModeBtn.addEventListener('click', () => {
+    vizMode = vizMode === 'spectrum' ? 'wave' : 'spectrum';
+    vizModeBtn.textContent = `Mode: ${vizMode === 'spectrum' ? 'Spectrum' : 'Waveform'}`;
+  });
+
+  function renderVisualizer() {
+    requestAnimationFrame(renderVisualizer);
+    const width = canvas.width = canvas.offsetWidth;
+    const height = canvas.height = canvas.offsetHeight;
+    ctx.fillStyle = '#090a0d';
+    ctx.fillRect(0, 0, width, height);
+
+    if (!analyser) return;
+
+    if (vizMode === 'spectrum') {
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+      analyser.getByteFrequencyData(dataArray);
+      const barWidth = (width / bufferLength) * 1.8;
+      let x = 0;
+      for (let i = 0; i < bufferLength; i++) {
+        const barHeight = (dataArray[i] / 255) * height;
+        ctx.fillStyle = `hsl(${195 + (i / bufferLength) * 40}, 90%, 55%)`;
+        ctx.fillRect(x, height - barHeight, barWidth - 2, barHeight);
+        x += barWidth;
+      }
+    } else {
+      const bufferLength = analyser.fftSize;
+      const dataArray = new Uint8Array(bufferLength);
+      analyser.getByteTimeDomainData(dataArray);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.beginPath();
+      const sliceWidth = width / bufferLength;
+      let x = 0;
+      for (let i = 0; i < bufferLength; i++) {
+        const v = dataArray[i] / 128.0;
+        const y = (v * height) / 2;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        x += sliceWidth;
+      }
+      ctx.lineTo(width, height / 2);
+      ctx.stroke();
     }
   }
 
-  function getPlacedRange(seg) {
-    const off = seg.offset || 0;
-    return {
-      placeStart: seg.start + off,
-      placeEnd: seg.end + off,
-      dur: Math.max(0.05, seg.end - seg.start)
-    };
-  }
-
-  function hasPulledSubSplit(seg) {
-    return typeof seg.pullSplitRaw === 'number' && seg.pullSplitRaw > seg.start + 0.01 && seg.pullSplitRaw < seg.end - 0.01;
-  }
-
-  function getSelectedSeg() {
-    return state.segments.find(s => s.id === state.selectedSegId) || null;
-  }
-
-  function normalizeSeg(s) {
-    return {
-      ...s,
-      offset: typeof s.offset === 'number' ? s.offset : 0,
-      layer: typeof s.layer === 'number' ? s.layer : 0,
-      gain: typeof s.gain === 'number' ? s.gain : 1.0,
-      fadeIn: typeof s.fadeIn === 'number' ? s.fadeIn : 0,
-      fadeOut: typeof s.fadeOut === 'number' ? s.fadeOut : 0,
-      pullSplitRaw: typeof s.pullSplitRaw === 'number' ? s.pullSplitRaw : null,
-      pullSide: s.pullSide || null,
-      removeVoice: !!s.removeVoice,
-      reduceNoise: !!s.reduceNoise,
-      sepChannel: s.sepChannel || null
-    };
-  }
-
-  function buildFixedPeaks(audioBuf) {
-    const chan = audioBuf.getChannelData(0);
-    const sr = audioBuf.sampleRate;
-    const totalBuckets = Math.max(1, Math.ceil(audioBuf.duration / FIXED_WAVE_STEP_SEC));
-    const peaks = new Float32Array(totalBuckets);
-
-    for (let b = 0; b < totalBuckets; b++) {
-      const i0 = Math.max(0, Math.floor(b * FIXED_WAVE_STEP_SEC * sr));
-      const i1 = Math.min(chan.length, Math.ceil((b + 1) * FIXED_WAVE_STEP_SEC * sr));
-      let maxV = 0;
-      const stride = Math.max(1, Math.floor((i1 - i0) / 24));
-      for (let i = i0; i < i1; i += stride) {
-        const v = Math.abs(chan[i]);
-        if (v > maxV) maxV = v;
-      }
-      peaks[b] = Math.min(1, maxV);
+  // --- KEYBOARD SHORTCUTS ---
+  window.addEventListener('keydown', (e) => {
+    if (['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+    switch (e.key.toLowerCase()) {
+      case ' ':
+        e.preventDefault();
+        togglePlay();
+        break;
+      case 'arrowright':
+        audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+        break;
+      case 'arrowleft':
+        audio.currentTime = Math.max(0, audio.currentTime - 5);
+        break;
+      case 'arrowup':
+        e.preventDefault();
+        volumeSlider.value = Math.min(1, parseFloat(volumeSlider.value) + 0.05);
+        volumeSlider.dispatchEvent(new Event('input'));
+        break;
+      case 'arrowdown':
+        e.preventDefault();
+        volumeSlider.value = Math.max(0, parseFloat(volumeSlider.value) - 0.05);
+        volumeSlider.dispatchEvent(new Event('input'));
+        break;
+      case 'm':
+        muteBtn.click();
+        break;
+      case 'n':
+        playNext();
+        break;
+      case 'p':
+        document.getElementById('prevBtn').click();
+        break;
     }
-
-    const smooth = new Float32Array(totalBuckets);
-    for (let b = 0; b < totalBuckets; b++) {
-      const p0 = peaks[Math.max(0, b - 1)];
-      const p1 = peaks[b];
-      const p2 = peaks[Math.min(totalBuckets - 1, b + 1)];
-      smooth[b] = p0 * 0.22 + p1 * 0.56 + p2 * 0.22;
-    }
-    state.fixedPeaks = smooth;
-  }
-
-  function sampleFixedPeakAtRawTime(rawSec) {
-    if (!state.fixedPeaks || state.fixedPeaks.length === 0) return 0.1;
-    const idx = Math.max(0, Math.min(state.fixedPeaks.length - 1, Math.floor(rawSec / FIXED_WAVE_STEP_SEC)));
-    return state.fixedPeaks[idx];
-  }
-
-  // =========================================================================
-  // UNDO / REDO HISTORY
-  // =========================================================================
-  const HistoryMod = {
-    snapshot() {
-      return JSON.stringify({
-        segments: state.segments,
-        waveMarker: state.waveMarker,
-        selectedSegId: state.selectedSegId,
-        subSelectionMode: state.subSelectionMode
-      });
-    },
-
-    push() {
-      const snap = this.snapshot();
-      if (state.undoStack[state.undoStack.length - 1] === snap) return;
-      state.undoStack.push(snap);
-      if (state.undoStack.length > MAX_HISTORY) state.undoStack.shift();
-      state.redoStack = [];
-      this.updateButtons();
-    },
-
-    applySnap(raw) {
-      const data = JSON.parse(raw);
-      state.segments = Array.isArray(data.segments) ? data.segments.map(normalizeSeg) : [];
-      state.waveMarker = data.waveMarker || null;
-      state.selectedSegId = data.selectedSegId || state.segments[0]?.id || null;
-      state.subSelectionMode = data.subSelectionMode || null;
-      this.updateButtons();
-      MarkerMod.refreshUI();
-      TimelineMod.refreshAll();
-      StorageMod.save(false);
-    },
-
-    undo() {
-      if (state.undoStack.length === 0) return;
-      state.redoStack.push(this.snapshot());
-      const prev = state.undoStack.pop();
-      this.applySnap(prev);
-      notify('', '↶ Undone');
-    },
-
-    redo() {
-      if (state.redoStack.length === 0) return;
-      state.undoStack.push(this.snapshot());
-      const next = state.redoStack.pop();
-      this.applySnap(next);
-      notify('', '↷ Redone');
-    },
-
-    updateButtons() {
-      undoBtn.disabled = state.undoStack.length === 0;
-      redoBtn.disabled = state.redoStack.length === 0;
-    }
-  };
-
-  // =========================================================================
-  // MODULE 1: PHASE-CANCEL + VOCAL-NOTCH ENGINE (NO UI FREEZE)
-  // =========================================================================
-  const AudioMod = {
-    getCtx() {
-      if (!state.audioCtx) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        state.audioCtx = new Ctx();
-      }
-      if (state.audioCtx.state === 'suspended') {
-        state.audioCtx.resume().catch(() => {});
-      }
-      return state.audioCtx;
-    },
-
-    openPicker() {
-      mp3Input.value = '';
-      mp3Input.click();
-    },
-
-    async loadFile(file) {
-      if (!file) return;
-      this.stop(false);
-      state.fileName = file.name || 'Extracted audio';
-      fileNameEl.textContent = 'Reading ' + state.fileName + '...';
-      notify('', 'Reading MP3 file...');
-
-      try {
-        const buf = await file.arrayBuffer();
-        if (!buf || buf.byteLength === 0) throw new Error('Empty file');
-        state.rawArrayBuffer = buf;
-        await this.decode(buf.slice(0), true);
-        notify('ok', 'Loaded: ' + state.fileName);
-        StorageMod.save(true);
-      } catch (err) {
-        fileNameEl.textContent = 'Load failed';
-        notify('err', 'Could not load MP3: ' + (err.message || 'Unsupported audio format'));
-      }
-    },
-
-    async decode(buf, resetClips) {
-      const ctx = this.getCtx();
-      fileNameEl.textContent = 'Decoding MP3...';
-      state.sourceBuffer = await ctx.decodeAudioData(buf);
-      buildFixedPeaks(state.sourceBuffer);
-      fileNameEl.textContent = state.fileName;
-      state.cursorPos = 0;
-      state.zoom = 1.0;
-
-      if (resetClips) {
-        state.segments = [normalizeSeg({
-          id: uid(),
-          name: 'Extracted audio 1',
-          start: 0,
-          end: state.sourceBuffer.duration,
-          offset: 0,
-          layer: 0,
-          gain: 1.0,
-          fadeIn: 0,
-          fadeOut: 0
-        })];
-        state.waveMarker = null;
-        state.selectedSegId = state.segments[0].id;
-        state.subSelectionMode = null;
-        state.undoStack = [];
-        state.redoStack = [];
-        HistoryMod.updateButtons();
-      }
-
-      TimelineMod.refreshAll();
-      MarkerMod.refreshUI();
-    },
-
-    getMaxTimelineEnd() {
-      if (!state.sourceBuffer) return 0;
-      const clipMax = state.segments.reduce((acc, s) => Math.max(acc, getPlacedRange(s).placeEnd), 0);
-      return Math.max(state.sourceBuffer.duration, clipMax);
-    },
-
-    getPos() {
-      if (!state.sourceBuffer) return 0;
-      if (DragMod.mode === 'wave') return state.cursorPos;
-      if (!state.isPlaying || !state.audioCtx) return state.cursorPos;
-      const cur = state.playStartCursor + (state.audioCtx.currentTime - state.playStartCtx);
-      if (state.singleClipMode) {
-        return Math.min(state.singleClipMode.endCursor, cur);
-      }
-      return Math.min(this.getMaxTimelineEnd(), cur);
-    },
-
-    clearSources() {
-      state.activeNodes.forEach((n) => {
-        try { if (typeof n.stop === 'function') n.stop(); } catch (_) {}
-        try { if (typeof n.disconnect === 'function') n.disconnect(); } catch (_) {}
-      });
-      state.activeNodes = [];
-    },
-
-    stop(updateCursor = true) {
-      if (updateCursor && state.isPlaying && state.audioCtx) {
-        state.cursorPos = this.getPos();
-      }
-      this.clearSources();
-      state.isPlaying = false;
-      state.singleClipMode = null;
-      state.activePlayingSegId = null;
-      playToggleBtn.textContent = '⏯️';
-      TimelineMod.renderCards();
-    },
-
-    // Removes center-panned lead vocals via out-of-phase (L - R) cancellation + vocal-band notch
-    scheduleSegment(seg, fromTimelineSec, toTimelineSec, ctx, now) {
-      const { placeStart, placeEnd } = getPlacedRange(seg);
-      const overlapStart = Math.max(fromTimelineSec, placeStart);
-      const overlapEnd = Math.min(toTimelineSec, placeEnd);
-      if (overlapEnd <= overlapStart + 0.005) return;
-
-      const off = seg.offset || 0;
-      const srcStart = Math.max(0, Math.min(state.sourceBuffer.duration - 0.005, overlapStart - off));
-      const srcDur = Math.max(0.005, Math.min(state.sourceBuffer.duration - srcStart, overlapEnd - overlapStart));
-      const when = now + Math.max(0, overlapStart - fromTimelineSec);
-
-      const src = ctx.createBufferSource();
-      src.buffer = state.sourceBuffer;
-      state.activeNodes.push(src);
-
-      let headNode = src;
-
-      if (seg.removeVoice) {
-        if (state.sourceBuffer.numberOfChannels > 1) {
-          // Out-of-phase stereo vocal cancellation: (L - R) cancels centered lead vocal, sent to both L & R
-          const splitter = ctx.createChannelSplitter(2);
-          const invR = ctx.createGain();
-          invR.gain.setValueAtTime(-1.0, when);
-
-          const diffSum = ctx.createGain();
-          diffSum.gain.setValueAtTime(1.0, when);
-
-          // Vocal-band notch filter (around 1.4kHz) so residual vocal is stripped further
-          const notch = ctx.createBiquadFilter();
-          notch.type = 'bandpass';
-          notch.frequency.setValueAtTime(1400, when);
-          notch.Q.setValueAtTime(0.6, when);
-
-          const notchInv = ctx.createGain();
-          notchInv.gain.setValueAtTime(-0.75, when);
-
-          const merger = ctx.createChannelMerger(2);
-
-          headNode.connect(splitter);
-          splitter.connect(diffSum, 0);
-          splitter.connect(invR, 1);
-          invR.connect(diffSum);
-
-          diffSum.connect(notch);
-          notch.connect(notchInv);
-
-          diffSum.connect(merger, 0, 0);
-          diffSum.connect(merger, 0, 1);
-          notchInv.connect(merger, 0, 0);
-          notchInv.connect(merger, 0, 1);
-
-          headNode = merger;
-          state.activeNodes.push(splitter, invR, diffSum, notch, notchInv, merger);
-        } else {
-          // Mono fallback: deep notch across vocal formants (450Hz, 1.5kHz, 2.8kHz)
-          const n1 = ctx.createBiquadFilter();
-          n1.type = 'peaking'; n1.frequency.setValueAtTime(450, when); n1.Q.setValueAtTime(1.4, when); n1.gain.setValueAtTime(-24, when);
-          const n2 = ctx.createBiquadFilter();
-          n2.type = 'peaking'; n2.frequency.setValueAtTime(1500, when); n2.Q.setValueAtTime(1.2, when); n2.gain.setValueAtTime(-28, when);
-          const n3 = ctx.createBiquadFilter();
-          n3.type = 'peaking'; n3.frequency.setValueAtTime(2800, when); n3.Q.setValueAtTime(1.4, when); n3.gain.setValueAtTime(-22, when);
-          headNode.connect(n1); n1.connect(n2); n2.connect(n3);
-          headNode = n3;
-          state.activeNodes.push(n1, n2, n3);
-        }
-      }
-
-      if (seg.reduceNoise) {
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        hp.frequency.setValueAtTime(110, when);
-        hp.Q.setValueAtTime(0.7, when);
-
-        const lp = ctx.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(9500, when);
-        lp.Q.setValueAtTime(0.7, when);
-
-        const comp = ctx.createDynamicsCompressor();
-        comp.threshold.setValueAtTime(-36, when);
-        comp.knee.setValueAtTime(18, when);
-        comp.ratio.setValueAtTime(4, when);
-        comp.attack.setValueAtTime(0.005, when);
-        comp.release.setValueAtTime(0.08, when);
-
-        headNode.connect(hp);
-        hp.connect(lp);
-        lp.connect(comp);
-        headNode = comp;
-        state.activeNodes.push(hp, lp, comp);
-      }
-
-      if (seg.sepChannel && state.sourceBuffer.numberOfChannels > 1) {
-        const splitter = ctx.createChannelSplitter(2);
-        const merger = ctx.createChannelMerger(2);
-        const chIdx = seg.sepChannel === 'R' ? 1 : 0;
-        headNode.connect(splitter);
-        splitter.connect(merger, chIdx, 0);
-        splitter.connect(merger, chIdx, 1);
-        headNode = merger;
-        state.activeNodes.push(splitter, merger);
-      }
-
-      const gain = ctx.createGain();
-      const totalClipDur = Math.max(0.01, placeEnd - placeStart);
-      const fIn = Math.min(seg.fadeIn || 0, totalClipDur * 0.45);
-      const fOut = Math.min(seg.fadeOut || 0, totalClipDur * 0.45);
-      const baseGain = typeof seg.gain === 'number' ? seg.gain : 1.0;
-
-      gain.gain.setValueAtTime(baseGain, when);
-      if (fIn > 0 && overlapStart < placeStart + fIn) {
-        const remIn = Math.min(srcDur, (placeStart + fIn) - overlapStart);
-        gain.gain.setValueAtTime(0.0001, when);
-        gain.gain.linearRampToValueAtTime(baseGain, when + Math.max(0.01, remIn));
-      }
-      if (fOut > 0 && overlapEnd > placeEnd - fOut) {
-        const fadeStartRel = Math.max(0, (placeEnd - fOut) - overlapStart);
-        gain.gain.setValueAtTime(baseGain, when + fadeStartRel);
-        gain.gain.linearRampToValueAtTime(0.0001, when + srcDur);
-      }
-
-      headNode.connect(gain);
-      gain.connect(ctx.destination);
-      state.activeNodes.push(gain);
-
-      src.start(when, srcStart, srcDur);
-    },
-
-    playTimeline(fromCursor) {
-      if (!state.sourceBuffer) return;
-      this.stop(false);
-      const ctx = this.getCtx();
-      const now = ctx.currentTime;
-      const maxEnd = this.getMaxTimelineEnd();
-      const startCur = Math.max(0, Math.min(maxEnd, fromCursor));
-      if (startCur >= maxEnd - 0.01) {
-        state.cursorPos = 0;
-        TimelineMod.refreshAll();
-        return;
-      }
-
-      state.isPlaying = true;
-      state.singleClipMode = null;
-      state.activePlayingSegId = null;
-      state.playStartCtx = now;
-      state.playStartCursor = startCur;
-      state.cursorPos = startCur;
-      playToggleBtn.textContent = '❚❚';
-
-      state.segments.forEach((seg) => {
-        this.scheduleSegment(seg, startCur, maxEnd, ctx, now);
-      });
-
-      TimelineMod.renderCards();
-    },
-
-    playSingleClip(seg) {
-      if (!state.sourceBuffer || !seg) return;
-      this.stop(false);
-      const ctx = this.getCtx();
-      const now = ctx.currentTime;
-      const { placeStart, placeEnd } = getPlacedRange(seg);
-
-      state.isPlaying = true;
-      state.singleClipMode = { segId: seg.id, startCursor: placeStart, endCursor: placeEnd };
-      state.activePlayingSegId = seg.id;
-      state.playStartCtx = now;
-      state.playStartCursor = placeStart;
-      state.cursorPos = placeStart;
-      playToggleBtn.textContent = '❚❚';
-
-      this.scheduleSegment(seg, placeStart, placeEnd, ctx, now);
-      TimelineMod.renderCards();
-    }
-  };
-
-  // =========================================================================
-  // POP-OUT TOOLBAR & FADE MODAL
-  // =========================================================================
-  const PopToolsMod = {
-    syncUI() {
-      const sel = getSelectedSeg();
-      if (!state.sourceBuffer || !sel) {
-        popToolbar.classList.remove('visible');
-        return;
-      }
-      popToolbar.classList.add('visible');
-      const hasSub = hasPulledSubSplit(sel);
-      const subLabel = hasSub
-        ? (state.subSelectionMode === 'pulled' ? ' [SUB-SPLIT ONLY]' : ' [MAIN + SUB-SPLIT]')
-        : '';
-      popSelectedLabel.textContent = `SELECTED: ${sel.name} (L${(sel.layer || 0) + 1})${subLabel}`;
-      popZoomBadge.textContent = `${state.zoom.toFixed(1)}x`;
-
-      const tags = [];
-      if (sel.fadeIn > 0) tags.push(`In:${sel.fadeIn.toFixed(1)}s`);
-      if (sel.fadeOut > 0) tags.push(`Out:${sel.fadeOut.toFixed(1)}s`);
-      if (sel.removeVoice) tags.push('NoVoice');
-      if (sel.sepChannel) tags.push(`Sep:${sel.sepChannel}`);
-      if (sel.reduceNoise) tags.push('DeNoise');
-      popFxTags.textContent = tags.join(' • ');
-
-      popFadeBtn.classList.toggle('active-fx', (sel.fadeIn || 0) > 0 || (sel.fadeOut || 0) > 0);
-      popNoVoiceBtn.classList.toggle('active-fx', !!sel.removeVoice);
-      popSepAudioBtn.classList.toggle('active-fx', !!sel.sepChannel);
-      popDenNoiseBtn.classList.toggle('active-fx', !!sel.reduceNoise);
-      popDeleteBtn.disabled = state.segments.length <= 1;
-    },
-
-    openFadeModal() {
-      const sel = getSelectedSeg();
-      if (!sel) return;
-      HistoryMod.push();
-      modalFadeInSlider.value = sel.fadeIn || 0;
-      modalFadeOutSlider.value = sel.fadeOut || 0;
-      modalFadeInVal.textContent = `${(sel.fadeIn || 0).toFixed(1)}s`;
-      modalFadeOutVal.textContent = `${(sel.fadeOut || 0).toFixed(1)}s`;
-      fadeModal.classList.add('open');
-    },
-
-    closeFadeModal() {
-      fadeModal.classList.remove('open');
-      TimelineMod.refreshAll();
-      StorageMod.save(false);
-    },
-
-    duplicateSelected() {
-      const sel = getSelectedSeg();
-      if (!sel) return;
-      HistoryMod.push();
-      const { placeEnd } = getPlacedRange(sel);
-      const nextLayer = ((sel.layer || 0) + 1) % NUM_LAYERS;
-      const dur = Math.max(0.05, sel.end - sel.start);
-      const fixed = TimelineMod.preventOverlapBlock(placeEnd + 0.05, placeEnd + 0.05 + dur, null, nextLayer);
-
-      const copy = normalizeSeg({
-        ...sel,
-        id: uid(),
-        name: `${sel.name} copy`,
-        layer: nextLayer,
-        offset: fixed.placeStart - sel.start,
-        pullSplitRaw: null,
-        pullSide: null
-      });
-      state.segments.push(copy);
-      state.selectedSegId = copy.id;
-      state.subSelectionMode = null;
-      TimelineMod.refreshAll();
-      StorageMod.save(false);
-    },
-
-    toggleRemoveVoice() {
-      const sel = getSelectedSeg();
-      if (!sel) return;
-      HistoryMod.push();
-      sel.removeVoice = !sel.removeVoice;
-      if (state.isPlaying) {
-        const cur = AudioMod.getPos();
-        AudioMod.playTimeline(cur);
-      }
-      TimelineMod.refreshAll();
-      StorageMod.save(false);
-    },
-
-    separateAudio() {
-      const sel = getSelectedSeg();
-      if (!sel) return;
-      HistoryMod.push();
-      const nextCh = !sel.sepChannel ? 'L' : (sel.sepChannel === 'L' ? 'R' : null);
-      sel.sepChannel = nextCh;
-
-      if (nextCh === 'L') {
-        const nextLayer = ((sel.layer || 0) + 1) % NUM_LAYERS;
-        const { placeStart, placeEnd } = getPlacedRange(sel);
-        const fixed = TimelineMod.preventOverlapBlock(placeStart, placeEnd, null, nextLayer);
-        const rClip = normalizeSeg({
-          ...sel,
-          id: uid(),
-          name: `${sel.name} (R-Ch)`,
-          layer: nextLayer,
-          offset: fixed.placeStart - sel.start,
-          sepChannel: 'R',
-          pullSplitRaw: null,
-          pullSide: null
-        });
-        state.segments.push(rClip);
-      }
-      if (state.isPlaying) {
-        const cur = AudioMod.getPos();
-        AudioMod.playTimeline(cur);
-      }
-      TimelineMod.refreshAll();
-      StorageMod.save(false);
-    },
-
-    toggleReduceNoise() {
-      const sel = getSelectedSeg();
-      if (!sel) return;
-      HistoryMod.push();
-      sel.reduceNoise = !sel.reduceNoise;
-      if (state.isPlaying) {
-        const cur = AudioMod.getPos();
-        AudioMod.playTimeline(cur);
-      }
-      TimelineMod.refreshAll();
-      StorageMod.save(false);
-    },
-
-    deleteSelected() {
-      const idx = state.segments.findIndex(s => s.id === state.selectedSegId);
-      if (idx === -1 || state.segments.length <= 1) return;
-      TimelineMod.deleteSeg(idx);
-    }
-  };
-
-  // =========================================================================
-  // MODULE 2: MARKER LOGIC
-  // =========================================================================
-  const MarkerMod = {
-    isCoveredBySeg(seg) {
-      if (!state.waveMarker || !seg) return false;
-      const { placeStart, placeEnd } = getPlacedRange(seg);
-      const tol = 0.06;
-      return state.waveMarker.time >= placeStart - tol && state.waveMarker.time <= placeEnd + tol;
-    },
-
-    shouldAppearOnSeg(seg) {
-      if (!state.waveMarker || !seg) return false;
-      return this.isCoveredBySeg(seg) || (state.segments.length > 1 && state.waveMarker.revealed);
-    },
-
-    shouldAppearGlobal() {
-      if (!state.waveMarker) return false;
-      return state.waveMarker.revealed || state.segments.some(s => this.isCoveredBySeg(s));
-    },
-
-    setOrReplace() {
-      if (!state.sourceBuffer) return;
-      HistoryMod.push();
-      const pos = AudioMod.getPos();
-      const covered = state.segments.some(s => this.isCoveredBySeg({ ...s, start: pos, end: pos }));
-      state.waveMarker = { time: pos, revealed: covered || state.segments.length > 1 };
-      this.refreshUI();
-      TimelineMod.renderCards();
-      TimelineMod.draw();
-      StorageMod.save(false);
-    },
-
-    remove() {
-      HistoryMod.push();
-      state.waveMarker = null;
-      this.refreshUI();
-      TimelineMod.renderCards();
-      TimelineMod.draw();
-      StorageMod.save(false);
-    },
-
-    syncWithSegments() {
-      if (!state.waveMarker) return;
-      if (state.segments.some(s => this.isCoveredBySeg(s))) {
-        state.waveMarker.revealed = true;
-      }
-      this.refreshUI();
-    },
-
-    refreshUI() {
-      markerBtn.style.display = 'inline-block';
-      if (!state.waveMarker) {
-        markerStatusPill.textContent = '◆ MARKER: NONE';
-        markerStatusPill.className = 'marker-pill';
-        markerBtn.textContent = '◆ Marker';
-        removeMarkerBtn.style.display = 'none';
-      } else {
-        const appeared = this.shouldAppearGlobal();
-        markerStatusPill.textContent = `◆ MARK @ ${fmtTime(state.waveMarker.time)}${appeared ? ' • VISIBLE' : ''}`;
-        markerStatusPill.className = 'marker-pill' + (appeared ? ' appeared' : '');
-        markerBtn.textContent = '◆ Marker';
-        removeMarkerBtn.style.display = 'inline-block';
-      }
-    }
-  };
-
-  // =========================================================================
-  // MODULE 3: TIMELINE & WAVEFORM RENDERER
-  // =========================================================================
-  const TimelineMod = {
-    getMetrics(cssW) {
-      const totalDur = state.sourceBuffer ? state.sourceBuffer.duration : 1;
-      const pos = AudioMod.getPos();
-      const pxPerSec = BASE_PX_PER_SEC * state.zoom;
-      const secPerPx = 1 / Math.max(4, pxPerSec);
-      const centerCssX = cssW * 0.5;
-      const viewStart = pos - centerCssX * secPerPx;
-      const viewEnd = pos + (cssW - centerCssX) * secPerPx;
-      return { totalDur, pos, pxPerSec, secPerPx, viewStart, viewEnd };
-    },
-
-    preventOverlapBlock(candStart, candEnd, segId, layer) {
-      const dur = Math.max(0.05, candEnd - candStart);
-      const totalDur = state.sourceBuffer ? state.sourceBuffer.duration : 0;
-      let s = Math.max(-totalDur * 2, Math.min(totalDur * 3, candStart));
-      let e = s + dur;
-
-      const sameLayer = state.segments
-        .filter(other => other.id !== segId && (other.layer || 0) === (layer || 0))
-        .map(other => ({ ...other, ...getPlacedRange(other) }))
-        .sort((a, b) => a.placeStart - b.placeStart);
-
-      for (const other of sameLayer) {
-        const overlaps = s < other.placeEnd - 0.002 && e > other.placeStart + 0.002;
-        if (overlaps) {
-          const midOther = (other.placeStart + other.placeEnd) * 0.5;
-          const midSelf = (s + e) * 0.5;
-          if (midSelf <= midOther) {
-            e = other.placeStart;
-            s = e - dur;
-          } else {
-            s = other.placeEnd;
-            e = s + dur;
-          }
-        }
-      }
-      return { placeStart: s, placeEnd: e };
-    },
-
-    applyLightMagnet(rawTime, segId, layer, tag) {
-      const others = state.segments.filter(s => s.id !== segId);
-      const targets = [];
-      others.forEach((s) => {
-        const { placeStart, placeEnd } = getPlacedRange(s);
-        targets.push({ t: placeStart, label: 'KISS' });
-        targets.push({ t: placeEnd, label: 'KISS' });
-        targets.push({ t: placeEnd + 0.03, label: '+0.03s KISS' });
-        targets.push({ t: placeEnd + 0.05, label: '+0.05s KISS' });
-        targets.push({ t: placeStart - 0.03, label: '-0.03s KISS' });
-        targets.push({ t: placeStart - 0.05, label: '-0.05s KISS' });
-      });
-
-      if (DragMod.magnetLock) {
-        if (Math.abs(rawTime - DragMod.magnetLock.time) <= MAGNET_BREAK_SEC) {
-          return DragMod.magnetLock.time;
-        }
-        DragMod.magnetLock = null;
-      }
-
-      let best = null;
-      let bestDist = MAGNET_CATCH_SEC;
-      for (const cand of targets) {
-        const d = Math.abs(rawTime - cand.t);
-        if (d <= bestDist) {
-          bestDist = d;
-          best = cand;
-        }
-      }
-
-      if (best) {
-        const lockId = `${tag}:${best.label}:${best.t.toFixed(3)}`;
-        if (DragMod.lastSnapKey !== lockId) {
-          DragMod.lastSnapKey = lockId;
-          DragMod.magnetLock = { time: best.t, label: best.label };
-          triggerKissEffect(best.t, layer, best.label);
-        }
-        return best.t;
-      }
-
-      return rawTime;
-    },
-
-    splitAtCenter() {
-      if (!state.sourceBuffer) return;
-      const pos = AudioMod.getPos();
-      let idx = state.segments.findIndex((s) => {
-        const { placeStart, placeEnd } = getPlacedRange(s);
-        return s.id === state.selectedSegId && pos > placeStart + 0.02 && pos < placeEnd - 0.02;
-      });
-      if (idx === -1) {
-        idx = state.segments.findIndex((s) => {
-          const { placeStart, placeEnd } = getPlacedRange(s);
-          return pos > placeStart + 0.02 && pos < placeEnd - 0.02;
-        });
-      }
-      if (idx === -1 && state.subSelectionMode) {
-        idx = state.segments.findIndex(s => s.id === state.selectedSegId && hasPulledSubSplit(s));
-      }
-      if (idx === -1) return;
-
-      HistoryMod.push();
-      const target = state.segments[idx];
-      const off = target.offset || 0;
-      let splitRaw = Math.max(target.start + 0.02, Math.min(target.end - 0.02, pos - off));
-      if (hasPulledSubSplit(target) && !(pos > target.start + off + 0.02 && pos < target.end + off - 0.02)) {
-        splitRaw = target.pullSplitRaw;
-      }
-
-      const baseLayer = target.layer || 0;
-      const nextLayer = (baseLayer + 1) % NUM_LAYERS;
-
-      const a = normalizeSeg({
-        ...target, id: uid(), name: 'Extracted audio 1',
-        end: splitRaw, offset: off, layer: baseLayer,
-        pullSplitRaw: null, pullSide: null
-      });
-      const b = normalizeSeg({
-        ...target, id: uid(), name: 'Extracted audio 1',
-        start: splitRaw, offset: off, layer: nextLayer,
-        pullSplitRaw: null, pullSide: null
-      });
-
-      state.segments.splice(idx, 1, a, b);
-      state.selectedSegId = b.id;
-      state.subSelectionMode = null;
-      MarkerMod.syncWithSegments();
-      this.refreshAll();
-      StorageMod.save(false);
-    },
-
-    setLayer(seg, layerIdx) {
-      HistoryMod.push();
-      const nextL = Math.max(0, Math.min(NUM_LAYERS - 1, layerIdx));
-      const { placeStart, placeEnd } = getPlacedRange(seg);
-      const fixed = this.preventOverlapBlock(placeStart, placeEnd, seg.id, nextL);
-      seg.layer = nextL;
-      seg.offset = fixed.placeStart - seg.start;
-      MarkerMod.syncWithSegments();
-      this.refreshAll();
-      StorageMod.save(false);
-    },
-
-    mergeNext(idx) {
-      if (idx >= state.segments.length - 1) return;
-      HistoryMod.push();
-      const a = state.segments[idx];
-      const b = state.segments[idx + 1];
-      const merged = normalizeSeg({
-        id: uid(), name: a.name,
-        start: Math.min(a.start, b.start), end: Math.max(a.end, b.end),
-        offset: a.offset || 0,
-        layer: a.layer || 0, gain: a.gain, fadeIn: a.fadeIn, fadeOut: b.fadeOut,
-        pullSplitRaw: null, pullSide: null
-      });
-      state.segments.splice(idx, 2, merged);
-      state.selectedSegId = merged.id;
-      state.subSelectionMode = null;
-      this.refreshAll();
-      StorageMod.save(false);
-    },
-
-    deleteSeg(idx) {
-      if (state.segments.length <= 1) return;
-      HistoryMod.push();
-      const removed = state.segments[idx];
-      state.segments.splice(idx, 1);
-      if (state.selectedSegId === removed.id) {
-        state.selectedSegId = state.segments[0]?.id || null;
-        state.subSelectionMode = null;
-      }
-      this.refreshAll();
-      StorageMod.save(false);
-    },
-
-    updateReadouts() {
-      popZoomBadge.textContent = `${state.zoom.toFixed(1)}x`;
-      timeReadout.textContent = `${fmtTime(AudioMod.getPos())} / ${fmtTime(state.sourceBuffer ? state.sourceBuffer.duration : 0)}`;
-      segCountReadout.textContent = `${state.segments.length} ${state.segments.length === 1 ? 'Clip' : 'Clips'}`;
-    },
-
-    drawCapCutWaveRange(seg, rawStart, rawEnd, laneTop, laneH, dpr, strokeColor, fillColor) {
-      const off = seg.offset || 0;
-      const { viewStart, secPerPx } = this.getMetrics(waveCanvas.clientWidth || 320);
-      const midY = laneTop + laneH * 0.56;
-      const maxHalfAmp = Math.max(4 * dpr, (laneH - 18 * dpr) * 0.44);
-
-      const stepSec = FIXED_WAVE_STEP_SEC;
-      const firstBucket = Math.max(0, Math.floor(rawStart / stepSec));
-      const lastBucket = Math.max(firstBucket, Math.ceil(rawEnd / stepSec));
-
-      const pts = [];
-      for (let b = firstBucket; b <= lastBucket; b++) {
-        const rawT = Math.max(rawStart, Math.min(rawEnd, b * stepSec));
-        const placedT = rawT + off;
-        const x = ((placedT - viewStart) / secPerPx) * dpr;
-        const amp = sampleFixedPeakAtRawTime(rawT) * maxHalfAmp;
-        pts.push({ x, amp });
-      }
-      if (pts.length < 2) return;
-
-      wctx.save();
-      wctx.beginPath();
-      wctx.moveTo(pts[0].x, midY - pts[0].amp);
-      for (let i = 1; i < pts.length; i++) wctx.lineTo(pts[i].x, midY - pts[i].amp);
-      for (let i = pts.length - 1; i >= 0; i--) wctx.lineTo(pts[i].x, midY + pts[i].amp);
-      wctx.closePath();
-      wctx.fillStyle = fillColor;
-      wctx.fill();
-
-      wctx.beginPath();
-      wctx.moveTo(pts[0].x, midY - pts[0].amp);
-      for (let i = 1; i < pts.length; i++) wctx.lineTo(pts[i].x, midY - pts[i].amp);
-      wctx.strokeStyle = strokeColor;
-      wctx.lineWidth = 1.4 * dpr;
-      wctx.stroke();
-
-      wctx.beginPath();
-      wctx.moveTo(pts[0].x, midY + pts[0].amp);
-      for (let i = 1; i < pts.length; i++) wctx.lineTo(pts[i].x, midY + pts[i].amp);
-      wctx.stroke();
-      wctx.restore();
-    },
-
-    drawDiamond(mx, cy, dpr, active) {
-      const r = (active ? 8 : 6.5) * dpr;
-      wctx.save();
-      wctx.fillStyle = active ? '#ffffff' : 'rgba(255, 255, 255, 0.45)';
-      wctx.strokeStyle = active ? '#00e676' : '#e879f9';
-      wctx.lineWidth = 2 * dpr;
-      wctx.beginPath();
-      wctx.moveTo(mx, cy - r);
-      wctx.lineTo(mx + r, cy);
-      wctx.lineTo(mx, cy + r);
-      wctx.lineTo(mx - r, cy);
-      wctx.closePath();
-      wctx.fill();
-      wctx.stroke();
-      wctx.restore();
-    },
-
-    drawKissLight(kx, laneTop, laneH, dpr, glow) {
-      const a = Math.max(0, Math.min(1, glow.alpha));
-      if (a <= 0.02) return;
-      wctx.save();
-      const grad = wctx.createRadialGradient(kx, laneTop + laneH * 0.5, 1 * dpr, kx, laneTop + laneH * 0.5, 24 * dpr);
-      grad.addColorStop(0, `rgba(255, 255, 255, ${0.9 * a})`);
-      grad.addColorStop(0.5, `rgba(0, 230, 118, ${0.65 * a})`);
-      grad.addColorStop(1, 'rgba(0, 230, 118, 0)');
-      wctx.fillStyle = grad;
-      wctx.fillRect(kx - 24 * dpr, laneTop - 4 * dpr, 48 * dpr, laneH + 8 * dpr);
-
-      wctx.strokeStyle = `rgba(255, 255, 255, ${a})`;
-      wctx.lineWidth = 2.5 * dpr;
-      wctx.beginPath();
-      wctx.moveTo(kx, laneTop - 2 * dpr);
-      wctx.lineTo(kx, laneTop + laneH + 2 * dpr);
-      wctx.stroke();
-
-      wctx.fillStyle = `rgba(0, 230, 118, ${a})`;
-      wctx.font = `bold ${8.5 * dpr}px monospace`;
-      wctx.fillText(glow.label, kx + 4 * dpr, laneTop + 10 * dpr);
-      wctx.restore();
-    },
-
-    draw() {
-      const dpr = window.devicePixelRatio || 1;
-      const rect = waveCanvas.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      if (waveCanvas.width !== rect.width * dpr || waveCanvas.height !== rect.height * dpr) {
-        waveCanvas.width = rect.width * dpr;
-        waveCanvas.height = rect.height * dpr;
-      }
-
-      const w = waveCanvas.width;
-      const h = waveCanvas.height;
-      const centerX = Math.round(w * 0.5);
-      const rulerH = Math.round(RULER_H_CSS * dpr);
-      const layerH = (h - rulerH) / NUM_LAYERS;
-
-      wctx.clearRect(0, 0, w, h);
-
-      wctx.fillStyle = '#0e131b';
-      wctx.fillRect(0, 0, w, rulerH);
-      wctx.strokeStyle = 'rgba(255,255,255,0.12)';
-      wctx.lineWidth = 1 * dpr;
-      wctx.beginPath(); wctx.moveTo(0, rulerH); wctx.lineTo(w, rulerH); wctx.stroke();
-
-      const { totalDur, viewStart, viewEnd, secPerPx } = this.getMetrics(rect.width);
-
-      if (state.sourceBuffer) {
-        const tickStep = state.zoom >= 3 ? 0.5 : 1;
-        const firstT = Math.floor(viewStart / tickStep) * tickStep;
-        wctx.fillStyle = '#8b95a5';
-        wctx.font = `600 ${9.5 * dpr}px monospace`;
-        for (let t = firstT; t <= viewEnd; t += tickStep) {
-          if (t < 0 || t > totalDur + tickStep) continue;
-          const tx = Math.round(((t - viewStart) / secPerPx) * dpr);
-          wctx.strokeStyle = 'rgba(255,255,255,0.22)';
-          wctx.beginPath(); wctx.moveTo(tx, rulerH - 6 * dpr); wctx.lineTo(tx, rulerH); wctx.stroke();
-          const mm = String(Math.floor(Math.max(0, t) / 60)).padStart(2, '0');
-          const ss = String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0');
-          wctx.fillText(`${mm}:${ss}`, tx + 3 * dpr, rulerH - 8 * dpr);
-        }
-      }
-
-      for (let l = 0; l < NUM_LAYERS; l++) {
-        const yTop = Math.round(rulerH + l * layerH);
-        wctx.strokeStyle = 'rgba(255,255,255,0.06)';
-        wctx.lineWidth = 1 * dpr;
-        wctx.beginPath(); wctx.moveTo(0, yTop); wctx.lineTo(w, yTop); wctx.stroke();
-        wctx.fillStyle = 'rgba(255,255,255,0.22)';
-        wctx.font = `bold ${9 * dpr}px sans-serif`;
-        wctx.fillText(`L${l + 1}`, 6 * dpr, yTop + 12 * dpr);
-      }
-
-      if (!state.sourceBuffer) {
-        wctx.strokeStyle = '#ffffff';
-        wctx.lineWidth = 2 * dpr;
-        wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
-        return;
-      }
-
-      state.segments.forEach((seg) => {
-        const lIdx = seg.layer || 0;
-        const laneTop = Math.round(rulerH + lIdx * layerH + 4 * dpr);
-        const laneH = Math.round(layerH - 8 * dpr);
-        const off = seg.offset || 0;
-        const { placeStart, placeEnd } = getPlacedRange(seg);
-
-        const rawX1 = ((placeStart - viewStart) / secPerPx) * dpr;
-        const rawX2 = ((placeEnd - viewStart) / secPerPx) * dpr;
-        if (rawX2 < -60 * dpr || rawX1 > w + 60 * dpr) return;
-
-        const drawX1 = Math.max(0, rawX1);
-        const drawX2 = Math.min(w, rawX2);
-        const isSel = seg.id === state.selectedSegId;
-        const mode = isSel ? state.subSelectionMode : null;
-
-        if (drawX2 > drawX1) {
-          if (hasPulledSubSplit(seg)) {
-            const splitPlaced = seg.pullSplitRaw + off;
-            const splitX = Math.max(drawX1, Math.min(drawX2, ((splitPlaced - viewStart) / secPerPx) * dpr));
-            const baseIsRight = seg.pullSide === 'right';
-
-            const baseRawA = baseIsRight ? seg.start : seg.pullSplitRaw;
-            const baseRawB = baseIsRight ? seg.pullSplitRaw : seg.end;
-            const pullRawA = baseIsRight ? seg.pullSplitRaw : seg.start;
-            const pullRawB = baseIsRight ? seg.end : seg.pullSplitRaw;
-
-            const baseX1 = baseIsRight ? drawX1 : splitX;
-            const baseX2 = baseIsRight ? splitX : drawX2;
-            const pullX1 = baseIsRight ? splitX : drawX1;
-            const pullX2 = baseIsRight ? drawX2 : splitX;
-
-            const mainHighlighted = isSel && mode !== 'pulled';
-            const pulledHighlighted = isSel && (mode === 'pulled' || mode === 'both');
-
-            if (baseX2 > baseX1) {
-              wctx.fillStyle = mainHighlighted ? '#155e75' : '#0b2d3b';
-              wctx.fillRect(baseX1, laneTop, baseX2 - baseX1, laneH);
-              this.drawCapCutWaveRange(
-                seg, baseRawA, baseRawB, laneTop, laneH, dpr,
-                mainHighlighted ? '#67e8f9' : '#38bdf8',
-                mainHighlighted ? 'rgba(103, 232, 249, 0.36)' : 'rgba(56, 189, 248, 0.22)'
-              );
-              if (mainHighlighted) {
-                wctx.strokeStyle = '#67e8f9';
-                wctx.lineWidth = 2 * dpr;
-                wctx.strokeRect(baseX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, baseX2 - baseX1 - 2 * dpr), laneH - 2 * dpr);
-              }
-            }
-
-            if (pullX2 > pullX1) {
-              wctx.fillStyle = pulledHighlighted ? '#78350f' : '#3d1e07';
-              wctx.fillRect(pullX1, laneTop, pullX2 - pullX1, laneH);
-              this.drawCapCutWaveRange(
-                seg, pullRawA, pullRawB, laneTop, laneH, dpr,
-                pulledHighlighted ? '#fde047' : '#f59e0b',
-                pulledHighlighted ? 'rgba(253, 224, 71, 0.38)' : 'rgba(245, 158, 11, 0.24)'
-              );
-              if (pulledHighlighted) {
-                wctx.strokeStyle = '#fde047';
-                wctx.lineWidth = 2.2 * dpr;
-                wctx.strokeRect(pullX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, pullX2 - pullX1 - 2 * dpr), laneH - 2 * dpr);
-              }
-            }
-
-            wctx.strokeStyle = pulledHighlighted ? '#fde047' : '#fbbf24';
-            wctx.lineWidth = 2 * dpr;
-            wctx.setLineDash([4 * dpr, 2 * dpr]);
-            wctx.beginPath();
-            wctx.moveTo(splitX, laneTop);
-            wctx.lineTo(splitX, laneTop + laneH);
-            wctx.stroke();
-            wctx.setLineDash([]);
-          } else {
-            wctx.fillStyle = isSel ? '#0f3f52' : '#0b2d3b';
-            wctx.fillRect(drawX1, laneTop, drawX2 - drawX1, laneH);
-            this.drawCapCutWaveRange(
-              seg, seg.start, seg.end, laneTop, laneH, dpr,
-              isSel ? '#67e8f9' : '#38bdf8',
-              isSel ? 'rgba(103, 232, 249, 0.34)' : 'rgba(56, 189, 248, 0.24)'
-            );
-          }
-
-          wctx.fillStyle = isSel ? '#ffffff' : 'rgba(243,246,250,0.88)';
-          wctx.font = `bold ${9.5 * dpr}px sans-serif`;
-          wctx.fillText(seg.name, drawX1 + 14 * dpr, laneTop + 11 * dpr);
-        }
-
-        if (state.waveMarker && MarkerMod.shouldAppearOnSeg(seg)) {
-          const mx = ((state.waveMarker.time - viewStart) / secPerPx) * dpr;
-          if (mx >= rawX1 && mx <= rawX2) {
-            this.drawDiamond(mx, laneTop + laneH * 0.5, dpr, true);
-          }
-        }
-
-        if (isSel) {
-          const boxW = Math.max(4 * dpr, rawX2 - rawX1);
-          wctx.strokeStyle = '#ffffff';
-          wctx.lineWidth = 2 * dpr;
-          wctx.strokeRect(rawX1 + 1 * dpr, laneTop + 1 * dpr, Math.max(2 * dpr, boxW - 2 * dpr), laneH - 2 * dpr);
-
-          const barW = Math.round(14 * dpr);
-          const gripH = Math.round(16 * dpr);
-          const gripY = Math.round(laneTop + laneH * 0.5 - gripH * 0.5);
-
-          wctx.fillStyle = '#ffab00';
-          wctx.fillRect(rawX1, laneTop, barW, laneH);
-          wctx.fillStyle = '#080b10';
-          wctx.fillRect(rawX1 + Math.round(6 * dpr), gripY, Math.round(2.5 * dpr), gripH);
-
-          wctx.fillStyle = '#ffab00';
-          wctx.fillRect(rawX2 - barW, laneTop, barW, laneH);
-          wctx.fillStyle = '#080b10';
-          wctx.fillRect(rawX2 - Math.round(8.5 * dpr), gripY, Math.round(2.5 * dpr), gripH);
-        }
-      });
-
-      if (state.kissGlow && state.kissGlow.alpha > 0.02) {
-        const kx = ((state.kissGlow.time - viewStart) / secPerPx) * dpr;
-        const laneTop = Math.round(rulerH + (state.kissGlow.layer || 0) * layerH + 4 * dpr);
-        const laneH = Math.round(layerH - 8 * dpr);
-        this.drawKissLight(kx, laneTop, laneH, dpr, state.kissGlow);
-      }
-
-      if (state.waveMarker && state.waveMarker.time >= viewStart && state.waveMarker.time <= viewEnd) {
-        const mx = ((state.waveMarker.time - viewStart) / secPerPx) * dpr;
-        this.drawDiamond(mx, rulerH * 0.5 + 2 * dpr, dpr, MarkerMod.shouldAppearGlobal());
-      }
-
-      wctx.strokeStyle = '#ffffff';
-      wctx.lineWidth = 2 * dpr;
-      wctx.beginPath(); wctx.moveTo(centerX, 0); wctx.lineTo(centerX, h); wctx.stroke();
-    },
-
-    renderCards() {
-      segList.innerHTML = '';
-      if (!state.sourceBuffer || state.segments.length === 0) {
-        segList.innerHTML = `<div style="text-align:center;color:var(--muted);padding:18px;font-size:0.82rem;"></div>`;
-        return;
-      }
-
-      state.segments.forEach((seg, i) => {
-        const card = document.createElement('div');
-        card.className = 'seg-card' + (seg.id === state.selectedSegId ? ' selected' : '');
-        card.onclick = () => {
-          state.selectedSegId = seg.id;
-          state.subSelectionMode = hasPulledSubSplit(seg) ? 'both' : null;
-          MarkerMod.refreshUI();
-          this.refreshAll();
-        };
-
-        const top = document.createElement('div');
-        top.className = 'seg-top';
-
-        const nameInput = document.createElement('input');
-        nameInput.className = 'seg-title-input';
-        nameInput.value = seg.name;
-        nameInput.onclick = (e) => e.stopPropagation();
-        nameInput.onchange = (e) => {
-          HistoryMod.push();
-          seg.name = e.target.value.trim() || 'Extracted audio 1';
-          this.draw();
-          PopToolsMod.syncUI();
-          StorageMod.save(false);
-        };
-
-        const playBtnClip = document.createElement('button');
-        playBtnClip.className = 'btn btn-sm ' + (state.activePlayingSegId === seg.id ? 'btn-warn' : 'btn-primary');
-        playBtnClip.textContent = state.activePlayingSegId === seg.id ? '❚❚' : '▶ Clip';
-        playBtnClip.onclick = (e) => {
-          e.stopPropagation();
-          state.selectedSegId = seg.id;
-          if (state.activePlayingSegId === seg.id) AudioMod.stop(true);
-          else AudioMod.playSingleClip(seg);
-          PopToolsMod.syncUI();
-        };
-
-        top.append(nameInput, playBtnClip);
-        const { placeStart, placeEnd } = getPlacedRange(seg);
-        const timeInfo = document.createElement('div');
-        timeInfo.className = 'seg-time';
-        const extras = [];
-        if (hasPulledSubSplit(seg) && seg.id === state.selectedSegId) {
-          extras.push(state.subSelectionMode === 'pulled' ? 'Sub-Split Selected' : 'Main + Sub Selected');
-        }
-        if (seg.fadeIn > 0 || seg.fadeOut > 0) extras.push(`Fade ${seg.fadeIn.toFixed(1)}s/${seg.fadeOut.toFixed(1)}s`);
-        if (seg.removeVoice) extras.push('No Voice');
-        if (seg.sepChannel) extras.push(`${seg.sepChannel}-Ch`);
-        if (seg.reduceNoise) extras.push('De-Noise');
-        timeInfo.textContent = `Layer ${(seg.layer || 0) + 1} • ${fmtTime(placeStart)} → ${fmtTime(placeEnd)}${extras.length ? ' • ' + extras.join(' • ') : ''}`;
-        card.append(top, timeInfo);
-
-        if (state.waveMarker && MarkerMod.shouldAppearOnSeg(seg)) {
-          const note = document.createElement('div');
-          note.className = 'seg-reached-note';
-          note.textContent = `◆ Marker @ ${fmtTime(state.waveMarker.time)}`;
-          card.appendChild(note);
-        }
-
-        const controls = document.createElement('div');
-        controls.className = 'seg-controls';
-        controls.onclick = (e) => e.stopPropagation();
-
-        const volWrap = document.createElement('label');
-        const volVal = document.createElement('span');
-        volVal.textContent = `Vol: ${Math.round(seg.gain * 100)}%`;
-        const volSlider = document.createElement('input');
-        volSlider.type = 'range'; volSlider.min = 0; volSlider.max = 2; volSlider.step = 0.05; volSlider.value = seg.gain;
-        volSlider.oninput = () => { seg.gain = parseFloat(volSlider.value); volVal.textContent = `Vol: ${Math.round(seg.gain * 100)}%`; StorageMod.save(false); };
-        volWrap.append(volVal, volSlider);
-
-        const wavBtn = document.createElement('button');
-        wavBtn.className = 'btn btn-sm btn-blue';
-        wavBtn.textContent = '⬇ WAV';
-        wavBtn.onclick = () => exportWav(seg);
-
-        controls.append(volWrap, wavBtn);
-
-        const actions = document.createElement('div');
-        actions.className = 'seg-actions';
-        actions.onclick = (e) => e.stopPropagation();
-
-        [0, 1, 2].forEach((l) => {
-          const lb = document.createElement('button');
-          lb.className = 'btn btn-sm ' + (seg.layer === l ? 'btn-primary' : '');
-          lb.textContent = `L${l + 1}`;
-          lb.onclick = () => this.setLayer(seg, l);
-          actions.appendChild(lb);
-        });
-
-        const mergeBtn = document.createElement('button');
-        mergeBtn.className = 'btn btn-sm';
-        mergeBtn.textContent = 'Merge Next';
-        mergeBtn.disabled = i >= state.segments.length - 1;
-        mergeBtn.onclick = () => this.mergeNext(i);
-
-        const delBtn = document.createElement('button');
-        delBtn.className = 'btn btn-sm btn-danger';
-        delBtn.textContent = '✕';
-        delBtn.onclick = () => this.deleteSeg(i);
-
-        actions.append(mergeBtn, delBtn);
-        card.append(controls, actions);
-        segList.appendChild(card);
-      });
-    },
-
-    refreshAll() {
-      this.updateReadouts();
-      this.renderCards();
-      this.draw();
-      PopToolsMod.syncUI();
-    }
-  };
-
-  // =========================================================================
-  // DRAG, SUB-SPLIT SELECTION, CONTINUOUS PLAY ON DRAG & LIGHT MAGNET
-  // =========================================================================
-  const DragMod = {
-    mode: null,
-    segId: null,
-    startX: 0,
-    startCursor: 0,
-    startOffset: 0,
-    startRawEdge: 0,
-    initialPullSplitRaw: null,
-    pinchStartDist: 0,
-    pinchStartZoom: 1.0,
-    lastSnapKey: null,
-    magnetLock: null,
-    wasPlaying: false,
-    touchHandled: false,
-
-    getTouchDist(t1, t2) {
-      return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
-    },
-
-    hitPullBar(cssX, cssY, rect) {
-      if (!state.sourceBuffer || cssY < RULER_H_CSS) return null;
-      const sel = state.segments.find(s => s.id === state.selectedSegId);
-      if (!sel) return null;
-      const { secPerPx, viewStart } = TimelineMod.getMetrics(rect.width);
-      const { placeStart, placeEnd } = getPlacedRange(sel);
-      const layerH = (rect.height - RULER_H_CSS) / NUM_LAYERS;
-      const top = RULER_H_CSS + (sel.layer || 0) * layerH;
-      if (cssY < top - 4 || cssY > top + layerH + 4) return null;
-
-      const leftX = (placeStart - viewStart) / secPerPx;
-      const rightX = (placeEnd - viewStart) / secPerPx;
-      const hitPad = 30;
-
-      if (Math.abs(cssX - leftX) <= hitPad) return { seg: sel, edge: 'left' };
-      if (Math.abs(cssX - rightX) <= hitPad) return { seg: sel, edge: 'right' };
-      return null;
-    },
-
-    hitClipWithPart(cssX, cssY, rect) {
-      if (!state.sourceBuffer || cssY < RULER_H_CSS) return null;
-      const { secPerPx, viewStart } = TimelineMod.getMetrics(rect.width);
-      const t = viewStart + cssX * secPerPx;
-      const layerH = (rect.height - RULER_H_CSS) / NUM_LAYERS;
-      const lIdx = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cssY - RULER_H_CSS) / layerH)));
-      const seg = state.segments.find((s) => {
-        if ((s.layer || 0) !== lIdx) return false;
-        const { placeStart, placeEnd } = getPlacedRange(s);
-        return t >= placeStart && t <= placeEnd;
-      });
-      if (!seg) return null;
-
-      let part = 'base';
-      if (hasPulledSubSplit(seg)) {
-        const splitPlaced = seg.pullSplitRaw + (seg.offset || 0);
-        if (seg.pullSide === 'right') {
-          part = t >= splitPlaced ? 'pulled' : 'base';
-        } else {
-          part = t <= splitPlaced ? 'pulled' : 'base';
-        }
-      }
-      return { seg, part };
-    },
-
-    onTouchStart(e) {
-      if (!state.sourceBuffer || e.touches.length === 0) return;
-      e.preventDefault();
-      this.touchHandled = true;
-
-      if (e.touches.length >= 2) {
-        if (state.isPlaying) AudioMod.stop(true);
-        this.mode = 'pinch';
-        this.segId = null;
-        this.pinchStartDist = this.getTouchDist(e.touches[0], e.touches[1]);
-        this.pinchStartZoom = state.zoom;
-        waveBox.classList.add('dragging');
-        return;
-      }
-
-      this.onSingleStart(e.touches[0].clientX, e.touches[0].clientY);
-    },
-
-    onTouchMove(e) {
-      if (!this.mode || !state.sourceBuffer || e.touches.length === 0) return;
-      e.preventDefault();
-
-      if (this.mode === 'pinch' && e.touches.length >= 2) {
-        const dist = this.getTouchDist(e.touches[0], e.touches[1]);
-        const ratio = dist / Math.max(10, this.pinchStartDist);
-        state.zoom = Math.max(0.4, Math.min(8.0, this.pinchStartZoom * ratio));
-        TimelineMod.updateReadouts();
-        TimelineMod.draw();
-        return;
-      }
-
-      this.onSingleMove(e.touches[0].clientX, e.touches[0].clientY);
-    },
-
-    onSingleStart(cx, cy) {
-      if (!state.sourceBuffer) return;
-      const rect = waveCanvas.getBoundingClientRect();
-      const x = cx - rect.left;
-      const y = cy - rect.top;
-
-      this.wasPlaying = state.isPlaying;
-      if (state.isPlaying) AudioMod.stop(true);
-      this.startX = cx;
-      this.startCursor = state.cursorPos;
-      this.lastSnapKey = null;
-      this.magnetLock = null;
-
-      const pullHit = this.hitPullBar(x, y, rect);
-      if (pullHit) {
-        HistoryMod.push();
-        this.segId = pullHit.seg.id;
-        this.initialPullSplitRaw = hasPulledSubSplit(pullHit.seg) ? pullHit.seg.pullSplitRaw : null;
-        if (pullHit.edge === 'left') {
-          this.mode = 'pull-left';
-          this.startRawEdge = pullHit.seg.start;
-          if (this.initialPullSplitRaw === null) {
-            pullHit.seg.pullSplitRaw = pullHit.seg.start;
-            pullHit.seg.pullSide = 'left';
-          }
-        } else {
-          this.mode = 'pull-right';
-          this.startRawEdge = pullHit.seg.end;
-          if (this.initialPullSplitRaw === null) {
-            pullHit.seg.pullSplitRaw = pullHit.seg.end;
-            pullHit.seg.pullSide = 'right';
-          }
-        }
-        waveBox.classList.add('dragging');
-        return;
-      }
-
-      const hit = this.hitClipWithPart(x, y, rect);
-      if (hit) {
-        state.selectedSegId = hit.seg.id;
-        if (hasPulledSubSplit(hit.seg)) {
-          // Tap on sub-split selects only sub-split; tap on main selects both main and sub-split
-          state.subSelectionMode = hit.part === 'pulled' ? 'pulled' : 'both';
-        } else {
-          state.subSelectionMode = null;
-        }
-        this.segId = hit.seg.id;
-        this.mode = 'move-whole';
-        this.startOffset = hit.seg.offset || 0;
-      } else {
-        state.selectedSegId = null;
-        state.subSelectionMode = null;
-        this.segId = null;
-        this.mode = 'wave';
-      }
-
-      HistoryMod.updateButtons();
-      waveBox.classList.add('dragging');
-      TimelineMod.refreshAll();
-      MarkerMod.refreshUI();
-    },
-
-    onSingleMove(cx, cy) {
-      if (!this.mode || !state.sourceBuffer) return;
-      const rect = waveCanvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const dx = cx - this.startX;
-      const { totalDur, secPerPx } = TimelineMod.getMetrics(rect.width);
-
-      if (this.mode === 'pull-left') {
-        const seg = state.segments.find(s => s.id === this.segId);
-        if (!seg) return;
-        const off = seg.offset || 0;
-        let nextPlacedStart = this.startRawEdge + off + dx * secPerPx;
-        nextPlacedStart = TimelineMod.applyLightMagnet(nextPlacedStart, seg.id, seg.layer || 0, 'L');
-        const nextRawStart = Math.max(0, Math.min(seg.end - 0.05, nextPlacedStart - off));
-        const fixed = TimelineMod.preventOverlapBlock(nextRawStart + off, seg.end + off, seg.id, seg.layer || 0);
-        seg.start = Math.max(0, Math.min(seg.end - 0.05, fixed.placeStart - off));
-        if (this.initialPullSplitRaw === null) {
-          seg.pullSplitRaw = nextRawStart < this.startRawEdge ? this.startRawEdge : null;
-          seg.pullSide = seg.pullSplitRaw ? 'left' : null;
-        }
-        MarkerMod.syncWithSegments();
-        TimelineMod.renderCards();
-        TimelineMod.draw();
-      } else if (this.mode === 'pull-right') {
-        const seg = state.segments.find(s => s.id === this.segId);
-        if (!seg) return;
-        const off = seg.offset || 0;
-        let nextPlacedEnd = this.startRawEdge + off + dx * secPerPx;
-        nextPlacedEnd = TimelineMod.applyLightMagnet(nextPlacedEnd, seg.id, seg.layer || 0, 'R');
-        const nextRawEnd = Math.max(seg.start + 0.05, Math.min(totalDur, nextPlacedEnd - off));
-        const fixed = TimelineMod.preventOverlapBlock(seg.start + off, nextRawEnd + off, seg.id, seg.layer || 0);
-        seg.end = Math.max(seg.start + 0.05, Math.min(totalDur, fixed.placeEnd - off));
-        if (this.initialPullSplitRaw === null) {
-          seg.pullSplitRaw = nextRawEnd > this.startRawEdge ? this.startRawEdge : null;
-          seg.pullSide = seg.pullSplitRaw ? 'right' : null;
-        }
-        MarkerMod.syncWithSegments();
-        TimelineMod.renderCards();
-        TimelineMod.draw();
-      } else if (this.mode === 'move-whole') {
-        const seg = state.segments.find(s => s.id === this.segId);
-        if (!seg) return;
-
-        let targetLayer = seg.layer || 0;
-        if (typeof cy === 'number') {
-          const layerH = Math.max(1, (rect.height - RULER_H_CSS) / NUM_LAYERS);
-          targetLayer = Math.max(0, Math.min(NUM_LAYERS - 1, Math.floor((cy - rect.top - RULER_H_CSS) / layerH)));
-        }
-
-        const dur = Math.max(0.05, seg.end - seg.start);
-        const deltaT = dx * secPerPx;
-        let candStart = seg.start + this.startOffset + deltaT;
-        let candEnd = candStart + dur;
-
-        const snappedS = TimelineMod.applyLightMagnet(candStart, seg.id, targetLayer, 'WS');
-        if (snappedS !== candStart) {
-          candStart = snappedS;
-          candEnd = candStart + dur;
-        } else {
-          const snappedE = TimelineMod.applyLightMagnet(candEnd, seg.id, targetLayer, 'WE');
-          if (snappedE !== candEnd) {
-            candEnd = snappedE;
-            candStart = candEnd - dur;
-          }
-        }
-
-        const fixed = TimelineMod.preventOverlapBlock(candStart, candEnd, seg.id, targetLayer);
-        seg.layer = targetLayer;
-        seg.offset = fixed.placeStart - seg.start;
-
-        MarkerMod.syncWithSegments();
-        TimelineMod.renderCards();
-        TimelineMod.draw();
-      } else if (this.mode === 'wave') {
-        state.cursorPos = Math.max(0, Math.min(totalDur, this.startCursor - dx * secPerPx));
-        TimelineMod.updateReadouts();
-        TimelineMod.draw();
-      }
-    },
-
-    onEnd() {
-      if (!this.mode || !state.sourceBuffer) return;
-      this.mode = null;
-      this.segId = null;
-      this.initialPullSplitRaw = null;
-      this.lastSnapKey = null;
-      this.magnetLock = null;
-      waveBox.classList.remove('dragging');
-      TimelineMod.refreshAll();
-      MarkerMod.refreshUI();
-      StorageMod.save(false);
-      if (this.wasPlaying) AudioMod.playTimeline(state.cursorPos);
-      this.wasPlaying = false;
-      setTimeout(() => { this.touchHandled = false; }, 120);
-    }
-  };
-
-  // =========================================================================
-  // MODULE 4: SAFE STORAGE & WAV EXPORT
-  // =========================================================================
-  const StorageMod = {
-    DB: 'Mp3SplitterEditorDB_v15',
-    STORE: 'store',
-
-    open() {
-      return new Promise((res, rej) => {
-        if (!window.indexedDB) return rej(new Error('No IDB'));
-        const r = indexedDB.open(this.DB, 1);
-        r.onupgradeneeded = (e) => {
-          const db = e.target.result;
-          if (!db.objectStoreNames.contains(this.STORE)) db.createObjectStore(this.STORE);
-        };
-        r.onsuccess = () => res(r.result);
-        r.onerror = () => rej(r.error);
-      });
-    },
-
-    async save(includeAudio) {
-      try {
-        saveStatus.textContent = 'Saving...';
-        const db = await this.open();
-        const tx = db.transaction(this.STORE, 'readwrite');
-        const st = tx.objectStore(this.STORE);
-        st.put(state.segments, 'segments');
-        st.put(state.waveMarker, 'waveMarker');
-        st.put(state.fileName, 'fileName');
-        st.put(state.cursorPos, 'cursorPos');
-        st.put(state.zoom, 'zoom');
-        if (includeAudio && state.rawArrayBuffer) st.put(state.rawArrayBuffer, 'rawAudio');
-        tx.oncomplete = () => { saveStatus.textContent = 'Auto-Saved'; };
-      } catch (_) {
-        saveStatus.textContent = 'Ready';
-      }
-    },
-
-    async restore() {
-      try {
-        const db = await this.open();
-        const tx = db.transaction(this.STORE, 'readonly');
-        const st = tx.objectStore(this.STORE);
-        const get = (k) => new Promise((r) => {
-          const q = st.get(k);
-          q.onsuccess = () => r(q.result);
-          q.onerror = () => r(null);
-        });
-
-        const raw = await get('rawAudio');
-        const name = await get('fileName');
-        const segs = await get('segments');
-        const mark = await get('waveMarker');
-        const cur = await get('cursorPos');
-        const z = await get('zoom');
-
-        if (name) { state.fileName = name; fileNameEl.textContent = name; }
-        if (mark && typeof mark.time === 'number') state.waveMarker = { time: mark.time, revealed: !!mark.revealed };
-        if (typeof z === 'number' && z > 0) state.zoom = z;
-
-        if (raw) {
-          state.rawArrayBuffer = raw;
-          await AudioMod.decode(raw.slice(0), false);
-          if (Array.isArray(segs) && segs.length > 0) {
-            state.segments = segs.map(normalizeSeg);
-            state.selectedSegId = state.segments[0].id;
-          }
-          if (typeof cur === 'number') state.cursorPos = cur;
-        }
-      } catch (_) {}
-      TimelineMod.refreshAll();
-      MarkerMod.refreshUI();
-    }
-  };
-
-  function exportWav(seg) {
-    if (!state.sourceBuffer) return;
-    const sr = state.sourceBuffer.sampleRate;
-    const i0 = Math.max(0, Math.floor(seg.start * sr));
-    const i1 = Math.min(state.sourceBuffer.length, Math.floor(seg.end * sr));
-    const len = Math.max(1, i1 - i0);
-    const chs = state.sourceBuffer.numberOfChannels;
-    const inter = new Float32Array(len * chs);
-    const fIn = Math.floor((seg.fadeIn || 0) * sr);
-    const fOut = Math.floor((seg.fadeOut || 0) * sr);
-
-    for (let c = 0; c < chs; c++) {
-      const srcCh = seg.sepChannel === 'R' && chs > 1 ? 1 : (seg.sepChannel === 'L' ? 0 : c);
-      const data = state.sourceBuffer.getChannelData(Math.min(srcCh, chs - 1));
-      for (let i = 0; i < len; i++) {
-        let env = typeof seg.gain === 'number' ? seg.gain : 1.0;
-        if (fIn > 0 && i < fIn) env *= (i / fIn);
-        if (fOut > 0 && i > len - fOut) env *= Math.max(0, (len - i) / fOut);
-        inter[i * chs + c] = Math.max(-1, Math.min(1, (data[i0 + i] || 0) * env));
-      }
-    }
-
-    const buf = new ArrayBuffer(44 + inter.length * 2);
-    const v = new DataView(buf);
-    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-    ws(0, 'RIFF'); v.setUint32(4, 36 + inter.length * 2, true); ws(8, 'WAVE');
-    ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, chs, true);
-    v.setUint32(24, sr, true); v.setUint32(28, sr * chs * 2, true); v.setUint16(32, chs * 2, true); v.setUint16(34, 16, true);
-    ws(36, 'data'); v.setUint32(40, inter.length * 2, true);
-    let off = 44;
-    for (let i = 0; i < inter.length; i++, off += 2) {
-      const sample = Math.max(-1, Math.min(1, inter[i]));
-      v.setInt16(off, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
-    }
-    const blob = new Blob([buf], { type: 'audio/wav' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${seg.name.replace(/[^a-zA-Z0-9_-]/g, '_')}.wav`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  popSplitBtn.onclick = () => TimelineMod.splitAtCenter();
-  popFadeBtn.onclick = () => PopToolsMod.openFadeModal();
-  popDupBtn.onclick = () => PopToolsMod.duplicateSelected();
-  popNoVoiceBtn.onclick = () => PopToolsMod.toggleRemoveVoice();
-  popSepAudioBtn.onclick = () => PopToolsMod.separateAudio();
-  popDenNoiseBtn.onclick = () => PopToolsMod.toggleReduceNoise();
-  popDeleteBtn.onclick = () => PopToolsMod.deleteSelected();
-
-  closeFadeModalBtn.onclick = () => PopToolsMod.closeFadeModal();
-  doneFadeBtn.onclick = () => PopToolsMod.closeFadeModal();
-  fadeModal.onclick = () => PopToolsMod.closeFadeModal();
-  resetFadeBtn.onclick = () => {
-    const sel = getSelectedSeg();
-    if (!sel) return;
-    sel.fadeIn = 0; sel.fadeOut = 0;
-    modalFadeInSlider.value = 0; modalFadeOutSlider.value = 0;
-    modalFadeInVal.textContent = '0.0s'; modalFadeOutVal.textContent = '0.0s';
-  };
-  modalFadeInSlider.oninput = () => {
-    const sel = getSelectedSeg();
-    if (!sel) return;
-    const v = parseFloat(modalFadeInSlider.value);
-    sel.fadeIn = v;
-    modalFadeInVal.textContent = `${v.toFixed(1)}s`;
-  };
-  modalFadeOutSlider.oninput = () => {
-    const sel = getSelectedSeg();
-    if (!sel) return;
-    const v = parseFloat(modalFadeOutSlider.value);
-    sel.fadeOut = v;
-    modalFadeOutVal.textContent = `${v.toFixed(1)}s`;
-  };
-
-  undoBtn.onclick = () => HistoryMod.undo();
-  redoBtn.onclick = () => HistoryMod.redo();
-
-  browseMp3Btn.onclick = () => AudioMod.openPicker();
-  mp3Input.onchange = (e) => { if (e.target.files?.[0]) AudioMod.loadFile(e.target.files[0]); };
-
-  playToggleBtn.onclick = () => {
-    if (!state.sourceBuffer) return;
-    if (state.isPlaying) AudioMod.stop(true);
-    else AudioMod.playTimeline(state.cursorPos);
-  };
-
-  markerBtn.onclick = () => MarkerMod.setOrReplace();
-  removeMarkerBtn.onclick = () => MarkerMod.remove();
-  markerStatusPill.onclick = () => {
-    if (!state.sourceBuffer || !state.waveMarker) return;
-    if (state.isPlaying) AudioMod.stop(false);
-    state.cursorPos = state.waveMarker.time;
-    TimelineMod.updateReadouts();
-    TimelineMod.draw();
-  };
-
-  exportAllBtn.onclick = () => state.segments.forEach((s, i) => setTimeout(() => exportWav(s), i * 250));
-
-  exportProjectBtn.onclick = () => {
-    const payload = JSON.stringify({ fileName: state.fileName, segments: state.segments, waveMarker: state.waveMarker }, null, 2);
-    const blob = new Blob([payload], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `${state.fileName}_project.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
-  importProjectInput.onchange = async (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    const data = JSON.parse(await f.text());
-    if (Array.isArray(data.segments)) {
-      HistoryMod.push();
-      state.segments = data.segments.map(normalizeSeg);
-      state.waveMarker = data.waveMarker && typeof data.waveMarker.time === 'number' ? data.waveMarker : null;
-      if (data.fileName) { state.fileName = data.fileName; fileNameEl.textContent = data.fileName; }
-      state.selectedSegId = state.segments[0]?.id || null;
-      state.subSelectionMode = null;
-      TimelineMod.refreshAll();
-      MarkerMod.refreshUI();
-      StorageMod.save(false);
-    }
-  };
-
-  waveCanvas.addEventListener('touchstart', (e) => DragMod.onTouchStart(e), { passive: false });
-  waveCanvas.addEventListener('touchmove', (e) => DragMod.onTouchMove(e), { passive: false });
-  waveCanvas.addEventListener('touchend', () => { if (DragMod.mode) DragMod.onEnd(); });
-  waveCanvas.addEventListener('mousedown', (e) => { if (e.button === 0 && !DragMod.touchHandled) DragMod.onSingleStart(e.clientX, e.clientY); });
-  window.addEventListener('mousemove', (e) => { if (DragMod.mode && DragMod.mode !== 'pinch' && !DragMod.touchHandled) DragMod.onSingleMove(e.clientX, e.clientY); });
-  window.addEventListener('mouseup', () => { if (DragMod.mode && DragMod.mode !== 'pinch' && !DragMod.touchHandled) DragMod.onEnd(); });
-
-  function tick() {
-    let redraw = false;
-    if (state.isPlaying) {
-      const pos = AudioMod.getPos();
-      if (state.singleClipMode && pos >= state.singleClipMode.endCursor - 0.005) {
-        state.cursorPos = state.singleClipMode.endCursor;
-        AudioMod.stop(false);
-        TimelineMod.refreshAll();
-        return requestAnimationFrame(tick);
-      }
-      if (!state.singleClipMode && pos >= AudioMod.getMaxTimelineEnd() - 0.005) {
-        state.cursorPos = AudioMod.getMaxTimelineEnd();
-        AudioMod.stop(false);
-        TimelineMod.refreshAll();
-        return requestAnimationFrame(tick);
-      }
-      TimelineMod.updateReadouts();
-      redraw = true;
-    }
-    if (state.kissGlow && state.kissGlow.alpha > 0.02) {
-      state.kissGlow.alpha = Math.max(0, state.kissGlow.alpha - 0.05);
-      redraw = true;
-    } else if (state.kissGlow) {
-      state.kissGlow = null;
-      redraw = true;
-    }
-    if (redraw) TimelineMod.draw();
-    requestAnimationFrame(tick);
-  }
-
-  window.addEventListener('resize', () => TimelineMod.draw());
-  StorageMod.restore();
-  requestAnimationFrame(tick);
-})();
+  });
 </script>
 </body>
 </html>
