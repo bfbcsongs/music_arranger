@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>AuraDeck — Mobile & Landscape Friendly</title>
+  <title>AuraDeck Dual — Transitionable Audio Decks</title>
   <style>
     :root {
       --bg: #0f1115;
@@ -12,6 +12,8 @@
       --border: #2e3442;
       --accent: #38bdf8;
       --accent-glow: rgba(56, 189, 248, 0.25);
+      --accent-b: #a855f7;
+      --accent-b-glow: rgba(168, 85, 247, 0.25);
       --text: #f1f5f9;
       --muted: #94a3b8;
       --danger: #f43f5e;
@@ -32,41 +34,122 @@
       overflow-x: hidden;
     }
 
-    /* Main Centered Deck */
-    .deck {
+    .stage {
       width: 100%;
-      max-width: 560px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 1.1rem;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-      overflow: hidden;
+      max-width: 600px;
+      position: relative;
     }
 
+    /* Top Bar */
     .top-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
-      margin-bottom: 0.85rem;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 0.75rem;
     }
 
     .brand {
       font-weight: 700;
       letter-spacing: 0.5px;
-      font-size: 1rem;
+      font-size: 0.98rem;
       display: flex;
       align-items: center;
       gap: 6px;
       white-space: nowrap;
     }
     .brand span { color: var(--accent); }
+    .deck-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: var(--accent-glow);
+      color: var(--accent);
+      border: 1px solid var(--accent);
+    }
+    .deck-pill.is-b {
+      background: var(--accent-b-glow);
+      color: #d8b4fe;
+      border-color: var(--accent-b);
+    }
 
+    .top-actions {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .shift-btn {
+      background: linear-gradient(135deg, #0284c7, #7c3aed);
+      color: #fff;
+      border: none;
+      font-weight: 700;
+      padding: 0.45rem 0.8rem;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 0.78rem;
+      box-shadow: 0 4px 16px rgba(56, 189, 248, 0.25);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .shift-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .shift-btn:active { transform: scale(0.97); }
+
+    /* Decks Viewport & Smooth Transition */
+    .decks-viewport {
+      position: relative;
+      width: 100%;
+    }
+
+    .deck {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 1.05rem;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      display: none;
+      opacity: 0;
+      transform: translateX(18px);
+      transition: opacity 0.26s ease, transform 0.26s ease;
+    }
+
+    .deck.deck-b {
+      --deck-accent: var(--accent-b);
+      --deck-glow: var(--accent-b-glow);
+      border-color: rgba(168, 85, 247, 0.35);
+    }
+    .deck.deck-a {
+      --deck-accent: var(--accent);
+      --deck-glow: var(--accent-glow);
+    }
+
+    .deck.active {
+      display: block;
+    }
+    .deck.visible {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    .deck.exit-left {
+      opacity: 0;
+      transform: translateX(-18px);
+    }
+
+    .deck-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 0.75rem;
+    }
     .drawer-triggers { display: flex; gap: 6px; }
     .drawer-triggers button {
-      padding: 0.42rem 0.68rem;
-      font-size: 0.78rem;
+      padding: 0.4rem 0.65rem;
+      font-size: 0.76rem;
       white-space: nowrap;
     }
 
@@ -74,7 +157,7 @@
     .deck-body {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 0.9rem;
+      gap: 0.85rem;
     }
 
     /* Visualizer */
@@ -84,7 +167,7 @@
       border-radius: 12px;
       border: 1px solid var(--border);
       overflow: hidden;
-      height: 125px;
+      height: 115px;
     }
 
     canvas { width: 100%; height: 100%; display: block; }
@@ -101,7 +184,7 @@
       border-radius: 6px;
       cursor: pointer;
     }
-    .viz-toggle:hover { color: var(--text); border-color: var(--accent); }
+    .viz-toggle:hover { color: var(--text); border-color: var(--deck-accent); }
 
     /* Controls Column */
     .controls-col {
@@ -112,16 +195,16 @@
     }
 
     /* Track Info */
-    .track-meta { margin-bottom: 0.75rem; min-width: 0; }
+    .track-meta { margin-bottom: 0.7rem; min-width: 0; }
     .track-title {
-      font-size: 1.15rem;
+      font-size: 1.12rem;
       font-weight: 700;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .track-sub {
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       color: var(--muted);
       margin-top: 3px;
       display: flex;
@@ -129,7 +212,7 @@
     }
 
     /* Seek Bar */
-    .seek-wrap { margin-bottom: 0.9rem; }
+    .seek-wrap { margin-bottom: 0.85rem; }
     .progress-bar {
       width: 100%;
       height: 8px;
@@ -142,7 +225,7 @@
     .progress-fill {
       height: 100%;
       width: 0%;
-      background: linear-gradient(90deg, #0284c7, var(--accent));
+      background: var(--deck-accent);
       border-radius: 99px;
       pointer-events: none;
     }
@@ -159,7 +242,7 @@
     .time-row {
       display: flex;
       justify-content: space-between;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       color: var(--muted);
       margin-top: 5px;
       font-variant-numeric: tabular-nums;
@@ -170,8 +253,8 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      gap: 0.65rem;
-      margin-bottom: 0.9rem;
+      gap: 0.6rem;
+      margin-bottom: 0.85rem;
     }
 
     button {
@@ -179,38 +262,43 @@
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 0.48rem 0.75rem;
+      padding: 0.46rem 0.72rem;
       cursor: pointer;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       transition: all 0.15s ease;
       white-space: nowrap;
     }
-    button:hover { border-color: var(--accent); }
-    button.active { background: var(--accent-glow); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+    button:hover { border-color: var(--deck-accent, var(--accent)); }
+    button.active {
+      background: var(--deck-glow, var(--accent-glow));
+      border-color: var(--deck-accent, var(--accent));
+      color: var(--text);
+      font-weight: 600;
+    }
 
     .btn-play {
-      width: 50px;
-      height: 50px;
+      width: 48px;
+      height: 48px;
       border-radius: 50%;
-      background: var(--accent);
+      background: var(--deck-accent);
       color: #090a0d;
       font-weight: 800;
-      font-size: 1.05rem;
+      font-size: 1.02rem;
       border: none;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 0 18px var(--accent-glow);
+      box-shadow: 0 0 18px var(--deck-glow);
       flex-shrink: 0;
     }
     .btn-play:hover { transform: scale(1.05); }
 
-    /* Secondary Controls — Responsive, Zero Overflow */
+    /* Secondary Controls */
     .sub-controls {
       display: flex;
       flex-direction: column;
-      gap: 0.65rem;
-      padding-top: 0.8rem;
+      gap: 0.6rem;
+      padding-top: 0.75rem;
       border-top: 1px solid var(--border);
     }
 
@@ -231,18 +319,18 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       color: var(--muted);
     }
 
     .select-group {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
     }
 
     input[type="range"] {
-      accent-color: var(--accent);
+      accent-color: var(--deck-accent);
       cursor: pointer;
     }
 
@@ -252,7 +340,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 4px 6px;
-      font-size: 0.76rem;
+      font-size: 0.75rem;
     }
 
     .ab-row {
@@ -260,20 +348,18 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       color: var(--muted);
     }
 
-    .shortcuts-hint {
-      margin-top: 0.85rem;
-      font-size: 0.7rem;
+    .crossfade-toggle {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.74rem;
       color: var(--muted);
-      text-align: center;
-    }
-
-    /* Hide keyboard hints on touch devices */
-    @media (hover: none) and (pointer: coarse) {
-      .shortcuts-hint { display: none; }
+      cursor: pointer;
+      user-select: none;
     }
 
     /* =============================================
@@ -281,52 +367,44 @@
        ============================================= */
     @media (orientation: landscape) and (max-height: 560px) {
       body {
-        padding: 0.5rem;
+        padding: 0.45rem;
         padding-left: max(0.75rem, env(safe-area-inset-left));
         padding-right: max(0.75rem, env(safe-area-inset-right));
       }
+      .stage { max-width: 940px; }
+      .top-bar { margin-bottom: 0.45rem; }
       .deck {
-        max-width: 920px;
-        padding: 0.85rem 1.1rem;
+        padding: 0.75rem 1rem;
         border-radius: 14px;
       }
-      .top-bar {
-        margin-bottom: 0.6rem;
-      }
+      .deck-header-row { margin-bottom: 0.5rem; }
       .deck-body {
-        grid-template-columns: 1fr 1.25fr;
-        gap: 1.1rem;
+        grid-template-columns: 1fr 1.3fr;
+        gap: 1rem;
         align-items: stretch;
       }
       .viz-box {
         height: 100%;
-        min-height: 175px;
+        min-height: 165px;
       }
-      .track-title { font-size: 1.05rem; }
-      .track-meta { margin-bottom: 0.45rem; }
-      .seek-wrap { margin-bottom: 0.55rem; }
+      .track-title { font-size: 1.02rem; }
+      .track-meta { margin-bottom: 0.4rem; }
+      .seek-wrap { margin-bottom: 0.5rem; }
       .transport {
-        margin-bottom: 0.55rem;
-        gap: 0.5rem;
-      }
-      .btn-play {
-        width: 44px;
-        height: 44px;
-      }
-      .sub-controls {
-        padding-top: 0.55rem;
+        margin-bottom: 0.5rem;
         gap: 0.45rem;
       }
-      .shortcuts-hint { display: none; }
-      .drawer {
-        padding: 0.85rem 1rem;
+      .btn-play {
+        width: 42px;
+        height: 42px;
       }
-      .eq-bands {
-        padding: 0.75rem 0.4rem;
+      .sub-controls {
+        padding-top: 0.5rem;
+        gap: 0.4rem;
       }
-      .eq-band input[type="range"] {
-        height: 105px;
-      }
+      .drawer { padding: 0.85rem 1rem; }
+      .eq-bands { padding: 0.75rem 0.4rem; }
+      .eq-band input[type="range"] { height: 100px; }
     }
 
     /* Backdrop & Drawers */
@@ -388,7 +466,6 @@
     .drawer-title { font-weight: 700; font-size: 0.92rem; }
     .close-btn { padding: 4px 10px; font-size: 0.85rem; }
 
-    /* EQ inside Drawer */
     .eq-preset-row {
       display: flex;
       justify-content: space-between;
@@ -421,9 +498,9 @@
       direction: rtl;
       height: 140px;
       width: 22px;
+      accent-color: var(--accent);
     }
 
-    /* Library inside Drawer */
     .library-bar {
       display: flex;
       gap: 8px;
@@ -521,7 +598,7 @@
 
 <div class="backdrop" id="backdrop"></div>
 
-<!-- LEFT DRAWER: 5-BAND EQUALIZER -->
+<!-- LEFT DRAWER: SHARED 5-BAND EQUALIZER -->
 <aside class="drawer drawer-left" id="eqDrawer" aria-label="Equalizer Drawer">
   <div class="drawer-header">
     <span class="drawer-title">🎚 Equalizer (5-Band)</span>
@@ -542,14 +619,14 @@
   <div class="eq-bands" id="eqBands"></div>
 
   <p style="font-size:0.74rem; color:var(--muted); margin-top:0.85rem; line-height:1.45;">
-    Adjust bands from <b>-12dB</b> to <b>+12dB</b> in real time. Changes apply immediately to your active audio output.
+    Adjust bands from <b>-12dB</b> to <b>+12dB</b> in real time for the active output.
   </p>
 </aside>
 
 <!-- RIGHT DRAWER: AUTOMATIC MUSIC LIBRARY -->
 <aside class="drawer drawer-right" id="libraryDrawer" aria-label="Music Library Drawer">
   <div class="drawer-header">
-    <span class="drawer-title">🎵 Music Library</span>
+    <span class="drawer-title">🎵 Music Library (<span id="libTargetLabel">Deck A</span>)</span>
     <button class="close-btn" data-close="libraryDrawer">✕</button>
   </div>
 
@@ -573,115 +650,521 @@
   <ul class="playlist" id="playlistEl"></ul>
 </aside>
 
-<!-- MAIN PLAYER DECK -->
-<main class="deck">
+<!-- MAIN STAGE WITH TRANSITION SWITCHER -->
+<div class="stage">
   <div class="top-bar">
-    <div class="brand">◈ AURA<span>DECK</span></div>
-    <div class="drawer-triggers">
-      <button id="openEqBtn">🎚 EQ</button>
-      <button id="openLibBtn">🎵 Songs</button>
+    <div class="brand">
+      ◈ AURA<span>DECK</span>
+      <span class="deck-pill" id="activeDeckBadge">DECK A</span>
+    </div>
+
+    <div class="top-actions">
+      <label class="crossfade-toggle" title="Fade between decks when shifting">
+        <input type="checkbox" id="crossfadeCheck" checked>
+        Crossfade
+      </label>
+      <button class="shift-btn" id="shiftDeckBtn">⇄ Shift to Deck B</button>
     </div>
   </div>
 
-  <div class="deck-body">
-    <!-- Left column in landscape: Visualizer -->
-    <div class="viz-box">
-      <canvas id="visualizer"></canvas>
-      <button class="viz-toggle" id="vizModeBtn">Mode: Spectrum</button>
-    </div>
-
-    <!-- Right column in landscape: Track + Controls -->
-    <div class="controls-col">
-      <div class="track-meta">
-        <div class="track-title" id="trackTitle">No Track Loaded</div>
-        <div class="track-sub">
-          <span id="trackIndex">Track 0 / 0</span>
-          <span id="audioFormat">—</span>
-        </div>
-      </div>
-
-      <div class="seek-wrap">
-        <div class="progress-bar" id="progressBar">
-          <div class="ab-marker" id="abMarker"></div>
-          <div class="progress-fill" id="progressFill"></div>
-        </div>
-        <div class="time-row">
-          <span id="currentTime">0:00</span>
-          <span id="remainingTime">-0:00</span>
-          <span id="totalTime">0:00</span>
-        </div>
-      </div>
-
-      <div class="transport">
-        <button id="shuffleBtn" title="Shuffle">⇄</button>
-        <button id="prevBtn" title="Previous (P)">⏮</button>
-        <button class="btn-play" id="playPauseBtn" title="Play/Pause (Space)">▶</button>
-        <button id="nextBtn" title="Next (N)">⏭</button>
-        <button id="loopBtn" title="Loop Mode">↻ Off</button>
-      </div>
-
-      <div class="sub-controls">
-        <div class="volume-row">
-          <button id="muteBtn" style="padding:4px 8px;">🔊</button>
-          <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.85">
-          <span id="volLabel" style="min-width:34px; text-align:right; font-size:0.78rem; color:var(--muted);">85%</span>
-        </div>
-
-        <div class="options-row">
-          <div class="select-group">
-            <span>Speed:</span>
-            <select id="speedSelect">
-              <option value="0.5">0.5x</option>
-              <option value="0.75">0.75x</option>
-              <option value="1" selected>1.0x</option>
-              <option value="1.25">1.25x</option>
-              <option value="1.5">1.5x</option>
-              <option value="2">2.0x</option>
-            </select>
-          </div>
-          <div class="select-group">
-            <span>Sleep:</span>
-            <select id="sleepSelect">
-              <option value="0">Off</option>
-              <option value="5">5m</option>
-              <option value="15">15m</option>
-              <option value="30">30m</option>
-              <option value="60">60m</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="ab-row">
-          <div>
-            <button id="abBtn" style="padding:4px 9px; font-size:0.75rem;">A-B Loop: Off</button>
-            <span id="abInfo" style="margin-left:6px;"></span>
-          </div>
-          <span id="sleepStatus">Sleep: Off</span>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="shortcuts-hint">
-    Shortcuts: <b>Space</b> Play/Pause • <b>←/→</b> Seek 5s • <b>↑/↓</b> Volume • <b>M</b> Mute • <b>N/P</b> Next/Prev
-  </div>
-</main>
-
-<audio id="audioEl" crossorigin="anonymous"></audio>
+  <div class="decks-viewport" id="decksViewport"></div>
+</div>
 
 <script>
-  // --- STATE ---
-  let playlist = [];
-  let currentIndex = -1;
-  let isShuffle = false;
-  let loopMode = 0; // 0: Off, 1: All, 2: One
-  let vizMode = 'spectrum';
-  let abState = 0;
-  let pointA = 0, pointB = 0;
-  let sleepTimeout = null;
+  // --- SHARED LIBRARY & AUDIO ENGINE ---
+  let library = [];
+  let activeDeckId = 'A';
+  let isTransitioning = false;
   let savedDirHandle = null;
 
   const AUDIO_EXT_REGEX = /\.(mp3|wav|ogg|flac|m4a|aac|opus|webm)$/i;
+
+  // Web Audio Graph (shared EQ + analyser routing per deck)
+  let audioCtx = null;
+  let masterFilterHead = null;
+  let analyser = null;
+  let filters = [];
+  let vizMode = 'spectrum';
+
+  const eqFreqs = [60, 230, 910, 3600, 14000];
+  const eqLabels = ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'];
+  const presets = {
+    flat: [0, 0, 0, 0, 0],
+    bass: [7, 4, 0, 0, 1],
+    vocal: [-2, 0, 4, 5, 2],
+    rock: [5, 2, -2, 3, 5],
+    electronic: [6, 3, -1, 2, 6]
+  };
+
+  function ensureAudioContext() {
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return;
+    }
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioContext();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+
+    filters = eqFreqs.map((freq, i) => {
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = i === 0 ? 'lowshelf' : i === eqFreqs.length - 1 ? 'highshelf' : 'peaking';
+      filter.frequency.value = freq;
+      filter.Q.value = 1.0;
+      filter.gain.value = parseFloat(document.getElementById(`eqSlider${i}`).value) || 0;
+      return filter;
+    });
+
+    for (let i = 0; i < filters.length - 1; i++) filters[i].connect(filters[i + 1]);
+    filters[filters.length - 1].connect(analyser);
+    analyser.connect(audioCtx.destination);
+    masterFilterHead = filters[0];
+
+    decks.forEach(d => d.connectToAudioGraph(masterFilterHead));
+    renderVisualizer();
+  }
+
+  // --- DECK CLASS (DUPLICATED PLAYER INSTANCE) ---
+  class AudioDeck {
+    constructor(id, label, accentClass) {
+      this.id = id;
+      this.label = label;
+      this.accentClass = accentClass;
+      this.currentIndex = -1;
+      this.isShuffle = false;
+      this.loopMode = 0; // 0: Off, 1: All, 2: One
+      this.abState = 0;
+      this.pointA = 0;
+      this.pointB = 0;
+      this.sleepTimeout = null;
+      this.sourceNode = null;
+      this.gainNode = null;
+
+      this.audio = document.createElement('audio');
+      this.audio.crossOrigin = 'anonymous';
+      document.body.appendChild(this.audio);
+
+      this.el = this.buildDOM();
+      this.bindEvents();
+    }
+
+    buildDOM() {
+      const section = document.createElement('section');
+      section.className = `deck ${this.accentClass}`;
+      section.dataset.deck = this.id;
+      section.innerHTML = `
+        <div class="deck-header-row">
+          <strong style="font-size:0.86rem;">${this.label}</strong>
+          <div class="drawer-triggers">
+            <button class="open-eq-btn">🎚 EQ</button>
+            <button class="open-lib-btn">🎵 Songs</button>
+          </div>
+        </div>
+
+        <div class="deck-body">
+          <div class="viz-box">
+            <canvas class="viz-canvas"></canvas>
+            <button class="viz-toggle">Mode: Spectrum</button>
+          </div>
+
+          <div class="controls-col">
+            <div class="track-meta">
+              <div class="track-title">No Track Loaded</div>
+              <div class="track-sub">
+                <span class="track-index">Track 0 / 0</span>
+                <span class="audio-format">—</span>
+              </div>
+            </div>
+
+            <div class="seek-wrap">
+              <div class="progress-bar">
+                <div class="ab-marker"></div>
+                <div class="progress-fill"></div>
+              </div>
+              <div class="time-row">
+                <span class="current-time">0:00</span>
+                <span class="remaining-time">-0:00</span>
+                <span class="total-time">0:00</span>
+              </div>
+            </div>
+
+            <div class="transport">
+              <button class="shuffle-btn" title="Shuffle">⇄</button>
+              <button class="prev-btn" title="Previous">⏮</button>
+              <button class="btn-play play-pause-btn" title="Play/Pause">▶</button>
+              <button class="next-btn" title="Next">⏭</button>
+              <button class="loop-btn" title="Loop Mode">↻ Off</button>
+            </div>
+
+            <div class="sub-controls">
+              <div class="volume-row">
+                <button class="mute-btn" style="padding:4px 8px;">🔊</button>
+                <input type="range" class="volume-slider" min="0" max="1" step="0.01" value="0.85">
+                <span class="vol-label" style="min-width:34px; text-align:right; font-size:0.76rem; color:var(--muted);">85%</span>
+              </div>
+
+              <div class="options-row">
+                <div class="select-group">
+                  <span>Speed:</span>
+                  <select class="speed-select">
+                    <option value="0.5">0.5x</option>
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2.0x</option>
+                  </select>
+                </div>
+                <div class="select-group">
+                  <span>Sleep:</span>
+                  <select class="sleep-select">
+                    <option value="0">Off</option>
+                    <option value="5">5m</option>
+                    <option value="15">15m</option>
+                    <option value="30">30m</option>
+                    <option value="60">60m</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="ab-row">
+                <div>
+                  <button class="ab-btn" style="padding:4px 9px; font-size:0.74rem;">A-B Loop: Off</button>
+                  <span class="ab-info" style="margin-left:6px;"></span>
+                </div>
+                <span class="sleep-status">Sleep: Off</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      this.ui = {
+        openEqBtn: section.querySelector('.open-eq-btn'),
+        openLibBtn: section.querySelector('.open-lib-btn'),
+        canvas: section.querySelector('.viz-canvas'),
+        vizToggle: section.querySelector('.viz-toggle'),
+        title: section.querySelector('.track-title'),
+        index: section.querySelector('.track-index'),
+        format: section.querySelector('.audio-format'),
+        progressBar: section.querySelector('.progress-bar'),
+        progressFill: section.querySelector('.progress-fill'),
+        abMarker: section.querySelector('.ab-marker'),
+        currentTime: section.querySelector('.current-time'),
+        remainingTime: section.querySelector('.remaining-time'),
+        totalTime: section.querySelector('.total-time'),
+        shuffleBtn: section.querySelector('.shuffle-btn'),
+        prevBtn: section.querySelector('.prev-btn'),
+        playPauseBtn: section.querySelector('.play-pause-btn'),
+        nextBtn: section.querySelector('.next-btn'),
+        loopBtn: section.querySelector('.loop-btn'),
+        muteBtn: section.querySelector('.mute-btn'),
+        volumeSlider: section.querySelector('.volume-slider'),
+        volLabel: section.querySelector('.vol-label'),
+        speedSelect: section.querySelector('.speed-select'),
+        sleepSelect: section.querySelector('.sleep-select'),
+        abBtn: section.querySelector('.ab-btn'),
+        abInfo: section.querySelector('.ab-info'),
+        sleepStatus: section.querySelector('.sleep-status')
+      };
+
+      return section;
+    }
+
+    connectToAudioGraph(headNode) {
+      if (this.sourceNode || !audioCtx) return;
+      this.sourceNode = audioCtx.createMediaElementSource(this.audio);
+      this.gainNode = audioCtx.createGain();
+      this.gainNode.gain.value = this.audio.muted ? 0 : this.audio.volume;
+      this.sourceNode.connect(this.gainNode);
+      this.gainNode.connect(headNode);
+    }
+
+    setGain(val, durationSec = 0) {
+      if (this.gainNode && audioCtx) {
+        const now = audioCtx.currentTime;
+        this.gainNode.gain.cancelScheduledValues(now);
+        this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
+        if (durationSec > 0) {
+          this.gainNode.gain.linearRampToValueAtTime(Math.max(0.0001, val), now + durationSec);
+        } else {
+          this.gainNode.gain.setValueAtTime(val, now);
+        }
+      } else {
+        this.audio.volume = Math.max(0, Math.min(1, val));
+      }
+    }
+
+    loadTrack(idx, autoplay = false) {
+      if (idx < 0 || idx >= library.length) return;
+      ensureAudioContext();
+      this.currentIndex = idx;
+      this.resetAB();
+      const track = library[idx];
+      this.audio.src = track.url;
+      this.audio.playbackRate = parseFloat(this.ui.speedSelect.value);
+      this.updateMeta();
+      if (autoplay) {
+        this.setGain(this.audio.muted ? 0 : parseFloat(this.ui.volumeSlider.value), 0);
+        this.audio.play();
+      }
+      if (activeDeckId === this.id) renderPlaylist();
+    }
+
+    updateMeta() {
+      if (this.currentIndex >= 0 && library[this.currentIndex]) {
+        this.ui.title.textContent = library[this.currentIndex].name;
+        this.ui.index.textContent = `Track ${this.currentIndex + 1} / ${library.length}`;
+        this.ui.format.textContent = library[this.currentIndex].ext;
+      } else {
+        this.ui.title.textContent = library.length ? 'Select a Song' : 'No Track Loaded';
+        this.ui.index.textContent = `Track 0 / ${library.length}`;
+        this.ui.format.textContent = '—';
+      }
+    }
+
+    togglePlay() {
+      if (!library.length) return;
+      if (this.currentIndex === -1) this.loadTrack(0, false);
+      ensureAudioContext();
+      if (this.audio.paused) {
+        this.setGain(this.audio.muted ? 0 : parseFloat(this.ui.volumeSlider.value), 0);
+        this.audio.play();
+      } else {
+        this.audio.pause();
+      }
+    }
+
+    playNext() {
+      if (!library.length) return;
+      if (this.isShuffle) {
+        this.loadTrack(Math.floor(Math.random() * library.length), true);
+      } else if (this.currentIndex + 1 < library.length) {
+        this.loadTrack(this.currentIndex + 1, true);
+      } else if (this.loopMode === 1) {
+        this.loadTrack(0, true);
+      }
+    }
+
+    resetAB() {
+      this.abState = 0;
+      this.ui.abBtn.textContent = 'A-B Loop: Off';
+      this.ui.abBtn.classList.remove('active');
+      this.ui.abInfo.textContent = '';
+      this.ui.abMarker.style.display = 'none';
+    }
+
+    updateVolUI() {
+      const v = this.audio.muted ? 0 : Math.round(parseFloat(this.ui.volumeSlider.value) * 100);
+      this.ui.volLabel.textContent = `${v}%`;
+      this.ui.muteBtn.textContent = v === 0 ? '🔇' : v < 50 ? '🔉' : '🔊';
+    }
+
+    bindEvents() {
+      this.ui.openEqBtn.addEventListener('click', () => openDrawer(eqDrawer));
+      this.ui.openLibBtn.addEventListener('click', () => {
+        document.getElementById('libTargetLabel').textContent = this.label;
+        renderPlaylist();
+        openDrawer(libraryDrawer);
+      });
+
+      this.ui.vizToggle.addEventListener('click', () => {
+        vizMode = vizMode === 'spectrum' ? 'wave' : 'spectrum';
+        document.querySelectorAll('.viz-toggle').forEach(btn => {
+          btn.textContent = `Mode: ${vizMode === 'spectrum' ? 'Spectrum' : 'Waveform'}`;
+        });
+      });
+
+      this.ui.playPauseBtn.addEventListener('click', () => this.togglePlay());
+      this.audio.addEventListener('play', () => this.ui.playPauseBtn.textContent = '⏸');
+      this.audio.addEventListener('pause', () => this.ui.playPauseBtn.textContent = '▶');
+
+      this.ui.nextBtn.addEventListener('click', () => this.playNext());
+      this.ui.prevBtn.addEventListener('click', () => {
+        if (!library.length) return;
+        if (this.audio.currentTime > 3) this.audio.currentTime = 0;
+        else this.loadTrack((this.currentIndex - 1 + library.length) % library.length, true);
+      });
+
+      this.audio.addEventListener('ended', () => {
+        if (this.loopMode === 2) {
+          this.audio.currentTime = 0;
+          this.audio.play();
+        } else {
+          this.playNext();
+        }
+      });
+
+      this.ui.shuffleBtn.addEventListener('click', () => {
+        this.isShuffle = !this.isShuffle;
+        this.ui.shuffleBtn.classList.toggle('active', this.isShuffle);
+      });
+
+      this.ui.loopBtn.addEventListener('click', () => {
+        this.loopMode = (this.loopMode + 1) % 3;
+        this.ui.loopBtn.textContent = ['↻ Off', '↻ All', '↻ One'][this.loopMode];
+        this.ui.loopBtn.classList.toggle('active', this.loopMode > 0);
+      });
+
+      this.audio.addEventListener('timeupdate', () => {
+        if (!this.audio.duration) return;
+        if (this.abState === 2 && this.audio.currentTime >= this.pointB) {
+          this.audio.currentTime = this.pointA;
+        }
+        const pct = (this.audio.currentTime / this.audio.duration) * 100;
+        this.ui.progressFill.style.width = `${pct}%`;
+        this.ui.currentTime.textContent = fmtTime(this.audio.currentTime);
+        this.ui.remainingTime.textContent = `-${fmtTime(this.audio.duration - this.audio.currentTime)}`;
+        this.ui.totalTime.textContent = fmtTime(this.audio.duration);
+      });
+
+      this.ui.progressBar.addEventListener('click', (e) => {
+        if (!this.audio.duration) return;
+        const rect = this.ui.progressBar.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        this.audio.currentTime = ratio * this.audio.duration;
+      });
+
+      this.ui.abBtn.addEventListener('click', () => {
+        if (!this.audio.duration) return;
+        if (this.abState === 0) {
+          this.pointA = this.audio.currentTime;
+          this.abState = 1;
+          this.ui.abBtn.textContent = 'Set Point B';
+          this.ui.abBtn.classList.add('active');
+          this.ui.abInfo.textContent = `A: ${fmtTime(this.pointA)}`;
+        } else if (this.abState === 1) {
+          this.pointB = this.audio.currentTime;
+          if (this.pointB <= this.pointA) { this.resetAB(); return; }
+          this.abState = 2;
+          this.ui.abBtn.textContent = 'Clear A-B';
+          this.ui.abInfo.textContent = `${fmtTime(this.pointA)} → ${fmtTime(this.pointB)}`;
+          this.ui.abMarker.style.display = 'block';
+          this.ui.abMarker.style.left = `${(this.pointA / this.audio.duration) * 100}%`;
+          this.ui.abMarker.style.width = `${((this.pointB - this.pointA) / this.audio.duration) * 100}%`;
+          this.audio.currentTime = this.pointA;
+        } else {
+          this.resetAB();
+        }
+      });
+
+      this.ui.volumeSlider.addEventListener('input', () => {
+        const val = parseFloat(this.ui.volumeSlider.value);
+        this.audio.volume = val;
+        this.audio.muted = false;
+        this.setGain(val, 0);
+        this.updateVolUI();
+      });
+
+      this.ui.muteBtn.addEventListener('click', () => {
+        this.audio.muted = !this.audio.muted;
+        this.setGain(this.audio.muted ? 0 : parseFloat(this.ui.volumeSlider.value), 0);
+        this.updateVolUI();
+      });
+
+      this.ui.speedSelect.addEventListener('change', (e) => {
+        this.audio.playbackRate = parseFloat(e.target.value);
+      });
+
+      this.ui.sleepSelect.addEventListener('change', (e) => {
+        clearTimeout(this.sleepTimeout);
+        const mins = parseInt(e.target.value, 10);
+        if (mins > 0) {
+          this.ui.sleepStatus.textContent = `Sleep: ${mins}m`;
+          this.sleepTimeout = setTimeout(() => {
+            this.audio.pause();
+            this.ui.sleepStatus.textContent = 'Sleep: Done';
+            this.ui.sleepSelect.value = '0';
+          }, mins * 60 * 1000);
+        } else {
+          this.ui.sleepStatus.textContent = 'Sleep: Off';
+        }
+      });
+    }
+  }
+
+  function fmtTime(sec) {
+    if (!isFinite(sec)) return '0:00';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  }
+
+  const decksViewport = document.getElementById('decksViewport');
+  const deckA = new AudioDeck('A', 'Player Deck A', 'deck-a');
+  const deckB = new AudioDeck('B', 'Player Deck B', 'deck-b');
+  const decks = [deckA, deckB];
+
+  decksViewport.appendChild(deckA.el);
+  decksViewport.appendChild(deckB.el);
+
+  function getActiveDeck() {
+    return activeDeckId === 'A' ? deckA : deckB;
+  }
+  function getInactiveDeck() {
+    return activeDeckId === 'A' ? deckB : deckA;
+  }
+
+  // Show Deck A initially
+  deckA.el.classList.add('active', 'visible');
+
+  // --- TRANSITION / SHIFT BUTTON ---
+  const shiftDeckBtn = document.getElementById('shiftDeckBtn');
+  const activeDeckBadge = document.getElementById('activeDeckBadge');
+  const crossfadeCheck = document.getElementById('crossfadeCheck');
+
+  function syncShiftUI() {
+    const nextLabel = activeDeckId === 'A' ? 'Deck B' : 'Deck A';
+    shiftDeckBtn.textContent = `⇄ Shift to ${nextLabel}`;
+    activeDeckBadge.textContent = `DECK ${activeDeckId}`;
+    activeDeckBadge.classList.toggle('is-b', activeDeckId === 'B');
+    document.getElementById('libTargetLabel').textContent = getActiveDeck().label;
+  }
+
+  shiftDeckBtn.addEventListener('click', () => {
+    if (isTransitioning) return;
+    isTransitioning = true;
+
+    const outgoing = getActiveDeck();
+    const incoming = getInactiveDeck();
+    const doCrossfade = crossfadeCheck.checked && audioCtx;
+    const fadeSec = 0.65;
+
+    // Optional smooth audio crossfade if both have audio ready
+    if (doCrossfade && !outgoing.audio.paused) {
+      outgoing.setGain(0.0001, fadeSec);
+      setTimeout(() => {
+        outgoing.audio.pause();
+        outgoing.setGain(outgoing.audio.muted ? 0 : parseFloat(outgoing.ui.volumeSlider.value), 0);
+      }, fadeSec * 1000);
+    }
+
+    if (doCrossfade && incoming.audio.src && incoming.audio.paused) {
+      ensureAudioContext();
+      incoming.setGain(0.0001, 0);
+      incoming.audio.play().catch(() => {});
+      incoming.setGain(incoming.audio.muted ? 0 : parseFloat(incoming.ui.volumeSlider.value), fadeSec);
+    }
+
+    // Visual transition between duplicated player decks
+    outgoing.el.classList.remove('visible');
+    outgoing.el.classList.add('exit-left');
+
+    setTimeout(() => {
+      outgoing.el.classList.remove('active', 'exit-left');
+      activeDeckId = incoming.id;
+      syncShiftUI();
+      renderPlaylist();
+
+      incoming.el.classList.add('active');
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          incoming.el.classList.add('visible');
+          isTransitioning = false;
+        });
+      });
+    }, 180);
+  });
 
   // --- DRAWERS ---
   const backdrop = document.getElementById('backdrop');
@@ -700,15 +1183,48 @@
     backdrop.classList.remove('open');
   }
 
-  document.getElementById('openEqBtn').addEventListener('click', () => openDrawer(eqDrawer));
-  document.getElementById('openLibBtn').addEventListener('click', () => openDrawer(libraryDrawer));
   document.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', closeAllDrawers));
   backdrop.addEventListener('click', closeAllDrawers);
 
-  // --- INDEXEDDB FOR PERSISTENT FOLDER HANDLE ---
+  // --- EQ CONTROLS ---
+  const eqBandsEl = document.getElementById('eqBands');
+  eqLabels.forEach((label, idx) => {
+    const div = document.createElement('div');
+    div.className = 'eq-band';
+    div.innerHTML = `
+      <span id="eqVal${idx}">0dB</span>
+      <input type="range" id="eqSlider${idx}" min="-12" max="12" step="0.5" value="0">
+      <span>${label}</span>
+    `;
+    eqBandsEl.appendChild(div);
+
+    const slider = div.querySelector('input');
+    slider.addEventListener('input', () => {
+      const val = parseFloat(slider.value);
+      document.getElementById(`eqVal${idx}`).textContent = `${val > 0 ? '+' : ''}${val}dB`;
+      if (filters[idx]) filters[idx].gain.value = val;
+      document.getElementById('eqPreset').value = 'flat';
+    });
+  });
+
+  document.getElementById('eqPreset').addEventListener('change', (e) => {
+    const vals = presets[e.target.value] || presets.flat;
+    vals.forEach((v, idx) => {
+      document.getElementById(`eqSlider${idx}`).value = v;
+      document.getElementById(`eqVal${idx}`).textContent = `${v > 0 ? '+' : ''}${v}dB`;
+      if (filters[idx]) filters[idx].gain.value = v;
+    });
+  });
+
+  document.getElementById('resetEqBtn').addEventListener('click', () => {
+    document.getElementById('eqPreset').value = 'flat';
+    document.getElementById('eqPreset').dispatchEvent(new Event('change'));
+  });
+
+  // --- AUTOMATIC STORAGE SCANNER & INDEXEDDB ---
   function openHandleDB() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open('AuraDeckDB', 1);
+      const req = indexedDB.open('AuraDeckDualDB', 1);
       req.onupgradeneeded = () => req.result.createObjectStore('handles');
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -737,7 +1253,6 @@
     }
   }
 
-  // --- RECURSIVE STORAGE SCANNER ---
   async function scanDirectoryHandle(dirHandle, folderPath = '') {
     const found = [];
     for await (const [name, entry] of dirHandle.entries()) {
@@ -763,33 +1278,34 @@
   async function loadFromDirectoryHandle(dirHandle, requestPermIfNeeded = true) {
     if (requestPermIfNeeded && dirHandle.queryPermission && dirHandle.requestPermission) {
       let perm = await dirHandle.queryPermission({ mode: 'read' });
-      if (perm !== 'granted') {
-        perm = await dirHandle.requestPermission({ mode: 'read' });
-      }
+      if (perm !== 'granted') perm = await dirHandle.requestPermission({ mode: 'read' });
       if (perm !== 'granted') {
         document.getElementById('folderStatusText').textContent = 'Permission needed — tap Auto-Load Folder';
         return;
       }
     }
-
     document.getElementById('folderStatusText').textContent = `Scanning "${dirHandle.name}"...`;
     const tracks = await scanDirectoryHandle(dirHandle, dirHandle.name);
     tracks.sort((a, b) => a.name.localeCompare(b.name));
-    replacePlaylistWithTracks(tracks, `Folder: ${dirHandle.name}`);
+    replaceLibrary(tracks, `Folder: ${dirHandle.name}`);
   }
 
-  function replacePlaylistWithTracks(tracks, sourceLabel) {
-    playlist.forEach(t => URL.revokeObjectURL(t.url));
-    playlist = tracks;
-    currentIndex = -1;
-    audio.pause();
-    audio.src = '';
-    document.getElementById('trackTitle').textContent = tracks.length ? 'Select a Song' : 'No Audio Files Found';
+  function replaceLibrary(tracks, sourceLabel) {
+    library.forEach(t => URL.revokeObjectURL(t.url));
+    library = tracks;
+    decks.forEach(d => {
+      d.currentIndex = -1;
+      d.audio.pause();
+      d.audio.src = '';
+      d.updateMeta();
+    });
     document.getElementById('folderStatusText').textContent = sourceLabel;
     document.getElementById('trackCountBadge').textContent = `${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'}`;
     renderPlaylist();
-    updateMeta();
-    if (tracks.length > 0) loadTrack(0, false);
+    if (tracks.length > 0) {
+      deckA.loadTrack(0, false);
+      deckB.loadTrack(tracks.length > 1 ? 1 : 0, false);
+    }
   }
 
   const fallbackFolderInput = document.getElementById('fallbackFolderInput');
@@ -829,7 +1345,7 @@
       };
     });
     tracks.sort((a, b) => a.name.localeCompare(b.name));
-    replacePlaylistWithTracks(tracks, 'Scanned Folder');
+    replaceLibrary(tracks, 'Scanned Folder');
   });
 
   window.addEventListener('DOMContentLoaded', async () => {
@@ -844,336 +1360,71 @@
     }
   });
 
-  // --- WEB AUDIO API & 5-BAND EQ ---
-  let audioCtx, sourceNode, analyser;
-  const eqFreqs = [60, 230, 910, 3600, 14000];
-  const eqLabels = ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'];
-  let filters = [];
-
-  const presets = {
-    flat: [0, 0, 0, 0, 0],
-    bass: [7, 4, 0, 0, 1],
-    vocal: [-2, 0, 4, 5, 2],
-    rock: [5, 2, -2, 3, 5],
-    electronic: [6, 3, -1, 2, 6]
-  };
-
-  const audio = document.getElementById('audioEl');
-
-  function initWebAudio() {
-    if (audioCtx) {
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      return;
-    }
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    audioCtx = new AudioContext();
-    sourceNode = audioCtx.createMediaElementSource(audio);
-    analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 256;
-
-    filters = eqFreqs.map((freq, i) => {
-      const filter = audioCtx.createBiquadFilter();
-      filter.type = i === 0 ? 'lowshelf' : i === eqFreqs.length - 1 ? 'highshelf' : 'peaking';
-      filter.frequency.value = freq;
-      filter.Q.value = 1.0;
-      filter.gain.value = parseFloat(document.getElementById(`eqSlider${i}`).value) || 0;
-      return filter;
-    });
-
-    sourceNode.connect(filters[0]);
-    for (let i = 0; i < filters.length - 1; i++) filters[i].connect(filters[i + 1]);
-    filters[filters.length - 1].connect(analyser);
-    analyser.connect(audioCtx.destination);
-    renderVisualizer();
-  }
-
-  const eqBandsEl = document.getElementById('eqBands');
-  eqLabels.forEach((label, idx) => {
-    const div = document.createElement('div');
-    div.className = 'eq-band';
-    div.innerHTML = `
-      <span id="eqVal${idx}">0dB</span>
-      <input type="range" id="eqSlider${idx}" min="-12" max="12" step="0.5" value="0">
-      <span>${label}</span>
-    `;
-    eqBandsEl.appendChild(div);
-
-    const slider = div.querySelector('input');
-    slider.addEventListener('input', () => {
-      const val = parseFloat(slider.value);
-      document.getElementById(`eqVal${idx}`).textContent = `${val > 0 ? '+' : ''}${val}dB`;
-      if (filters[idx]) filters[idx].gain.value = val;
-      document.getElementById('eqPreset').value = 'flat';
-    });
-  });
-
-  document.getElementById('eqPreset').addEventListener('change', (e) => {
-    const vals = presets[e.target.value] || presets.flat;
-    vals.forEach((v, idx) => {
-      document.getElementById(`eqSlider${idx}`).value = v;
-      document.getElementById(`eqVal${idx}`).textContent = `${v > 0 ? '+' : ''}${v}dB`;
-      if (filters[idx]) filters[idx].gain.value = v;
-    });
-  });
-
-  document.getElementById('resetEqBtn').addEventListener('click', () => {
-    document.getElementById('eqPreset').value = 'flat';
-    document.getElementById('eqPreset').dispatchEvent(new Event('change'));
-  });
-
-  // --- PLAYLIST ---
+  // --- PLAYLIST RENDERING ---
   const playlistEl = document.getElementById('playlistEl');
 
   function renderPlaylist() {
     const query = document.getElementById('searchInput').value.toLowerCase();
+    const targetDeck = getActiveDeck();
     playlistEl.innerHTML = '';
-    playlist.forEach((track, idx) => {
+
+    library.forEach((track, idx) => {
       if (!track.name.toLowerCase().includes(query) && !(track.folder || '').toLowerCase().includes(query)) return;
       const li = document.createElement('li');
-      li.className = 'track-item' + (idx === currentIndex ? ' active' : '');
+      li.className = 'track-item' + (idx === targetDeck.currentIndex ? ' active' : '');
       li.innerHTML = `
         <div class="track-info">
           <div class="track-item-name">${idx + 1}. ${track.name}</div>
           <div class="track-item-sub">${track.folder || 'Local'} • ${track.ext}</div>
         </div>
         <div class="track-actions">
-          <button class="icon-btn" title="Move Up" onclick="moveTrack(event, ${idx}, -1)">↑</button>
-          <button class="icon-btn" title="Move Down" onclick="moveTrack(event, ${idx}, 1)">↓</button>
-          <button class="icon-btn del" title="Remove" onclick="removeTrack(event, ${idx})">✕</button>
+          <button class="icon-btn" title="Remove" onclick="removeTrack(event, ${idx})">✕</button>
         </div>
       `;
       li.addEventListener('click', () => {
-        loadTrack(idx, true);
+        targetDeck.loadTrack(idx, true);
         closeAllDrawers();
       });
       playlistEl.appendChild(li);
     });
   }
 
-  window.moveTrack = (e, idx, dir) => {
-    e.stopPropagation();
-    const target = idx + dir;
-    if (target < 0 || target >= playlist.length) return;
-    [playlist[idx], playlist[target]] = [playlist[target], playlist[idx]];
-    if (currentIndex === idx) currentIndex = target;
-    else if (currentIndex === target) currentIndex = idx;
-    renderPlaylist();
-    updateMeta();
-  };
-
   window.removeTrack = (e, idx) => {
     e.stopPropagation();
-    URL.revokeObjectURL(playlist[idx].url);
-    playlist.splice(idx, 1);
-    document.getElementById('trackCountBadge').textContent = `${playlist.length} ${playlist.length === 1 ? 'song' : 'songs'}`;
-    if (playlist.length === 0) {
-      currentIndex = -1;
-      audio.pause();
-      audio.src = '';
-      document.getElementById('trackTitle').textContent = 'No Track Loaded';
-    } else if (idx === currentIndex) {
-      loadTrack(idx % playlist.length, !audio.paused);
-    } else if (idx < currentIndex) {
-      currentIndex--;
-    }
+    URL.revokeObjectURL(library[idx].url);
+    library.splice(idx, 1);
+    document.getElementById('trackCountBadge').textContent = `${library.length} ${library.length === 1 ? 'song' : 'songs'}`;
+    decks.forEach(d => {
+      if (library.length === 0) {
+        d.currentIndex = -1;
+        d.audio.pause();
+        d.audio.src = '';
+      } else if (idx === d.currentIndex) {
+        d.loadTrack(idx % library.length, !d.audio.paused);
+      } else if (idx < d.currentIndex) {
+        d.currentIndex--;
+      }
+      d.updateMeta();
+    });
     renderPlaylist();
-    updateMeta();
   };
 
   document.getElementById('searchInput').addEventListener('input', renderPlaylist);
-  document.getElementById('clearBtn').addEventListener('click', () => replacePlaylistWithTracks([], 'Playlist Cleared'));
+  document.getElementById('clearBtn').addEventListener('click', () => replaceLibrary([], 'Library Cleared'));
 
-  // --- PLAYBACK ---
-  function loadTrack(idx, autoplay = false) {
-    if (idx < 0 || idx >= playlist.length) return;
-    initWebAudio();
-    currentIndex = idx;
-    resetAB();
-    const track = playlist[idx];
-    audio.src = track.url;
-    audio.playbackRate = parseFloat(document.getElementById('speedSelect').value);
-    updateMeta();
-    renderPlaylist();
-    if (autoplay) audio.play();
-  }
-
-  function updateMeta() {
-    if (currentIndex >= 0 && playlist[currentIndex]) {
-      document.getElementById('trackTitle').textContent = playlist[currentIndex].name;
-      document.getElementById('trackIndex').textContent = `Track ${currentIndex + 1} / ${playlist.length}`;
-      document.getElementById('audioFormat').textContent = playlist[currentIndex].ext;
-    } else {
-      document.getElementById('trackIndex').textContent = 'Track 0 / 0';
-      document.getElementById('audioFormat').textContent = '—';
-    }
-  }
-
-  const playPauseBtn = document.getElementById('playPauseBtn');
-  playPauseBtn.addEventListener('click', togglePlay);
-
-  function togglePlay() {
-    if (!playlist.length) return;
-    initWebAudio();
-    if (audio.paused) audio.play();
-    else audio.pause();
-  }
-
-  audio.addEventListener('play', () => playPauseBtn.textContent = '⏸');
-  audio.addEventListener('pause', () => playPauseBtn.textContent = '▶');
-
-  document.getElementById('nextBtn').addEventListener('click', playNext);
-  document.getElementById('prevBtn').addEventListener('click', () => {
-    if (!playlist.length) return;
-    if (audio.currentTime > 3) audio.currentTime = 0;
-    else loadTrack((currentIndex - 1 + playlist.length) % playlist.length, true);
-  });
-
-  function playNext() {
-    if (!playlist.length) return;
-    if (isShuffle) loadTrack(Math.floor(Math.random() * playlist.length), true);
-    else if (currentIndex + 1 < playlist.length) loadTrack(currentIndex + 1, true);
-    else if (loopMode === 1) loadTrack(0, true);
-  }
-
-  audio.addEventListener('ended', () => {
-    if (loopMode === 2) { audio.currentTime = 0; audio.play(); }
-    else playNext();
-  });
-
-  const shuffleBtn = document.getElementById('shuffleBtn');
-  shuffleBtn.addEventListener('click', () => {
-    isShuffle = !isShuffle;
-    shuffleBtn.classList.toggle('active', isShuffle);
-  });
-
-  const loopBtn = document.getElementById('loopBtn');
-  loopBtn.addEventListener('click', () => {
-    loopMode = (loopMode + 1) % 3;
-    loopBtn.textContent = ['↻ Off', '↻ All', '↻ One'][loopMode];
-    loopBtn.classList.toggle('active', loopMode > 0);
-  });
-
-  // --- SEEK, TIME, A-B LOOP ---
-  const progressBar = document.getElementById('progressBar');
-  const progressFill = document.getElementById('progressFill');
-  const abMarker = document.getElementById('abMarker');
-
-  function fmtTime(sec) {
-    if (!isFinite(sec)) return '0:00';
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  }
-
-  audio.addEventListener('timeupdate', () => {
-    if (!audio.duration) return;
-    if (abState === 2 && audio.currentTime >= pointB) audio.currentTime = pointA;
-    progressFill.style.width = `${(audio.currentTime / audio.duration) * 100}%`;
-    document.getElementById('currentTime').textContent = fmtTime(audio.currentTime);
-    document.getElementById('remainingTime').textContent = `-${fmtTime(audio.duration - audio.currentTime)}`;
-    document.getElementById('totalTime').textContent = fmtTime(audio.duration);
-  });
-
-  progressBar.addEventListener('click', (e) => {
-    if (!audio.duration) return;
-    const rect = progressBar.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    audio.currentTime = ratio * audio.duration;
-  });
-
-  const abBtn = document.getElementById('abBtn');
-  const abInfo = document.getElementById('abInfo');
-
-  function resetAB() {
-    abState = 0;
-    abBtn.textContent = 'A-B Loop: Off';
-    abBtn.classList.remove('active');
-    abInfo.textContent = '';
-    abMarker.style.display = 'none';
-  }
-
-  abBtn.addEventListener('click', () => {
-    if (!audio.duration) return;
-    if (abState === 0) {
-      pointA = audio.currentTime;
-      abState = 1;
-      abBtn.textContent = 'Set Point B';
-      abBtn.classList.add('active');
-      abInfo.textContent = `A: ${fmtTime(pointA)}`;
-    } else if (abState === 1) {
-      pointB = audio.currentTime;
-      if (pointB <= pointA) { resetAB(); return; }
-      abState = 2;
-      abBtn.textContent = 'Clear A-B';
-      abInfo.textContent = `${fmtTime(pointA)} → ${fmtTime(pointB)}`;
-      abMarker.style.display = 'block';
-      abMarker.style.left = `${(pointA / audio.duration) * 100}%`;
-      abMarker.style.width = `${((pointB - pointA) / audio.duration) * 100}%`;
-      audio.currentTime = pointA;
-    } else {
-      resetAB();
-    }
-  });
-
-  // --- VOLUME, SPEED, SLEEP ---
-  const volumeSlider = document.getElementById('volumeSlider');
-  const muteBtn = document.getElementById('muteBtn');
-  const volLabel = document.getElementById('volLabel');
-
-  volumeSlider.addEventListener('input', () => {
-    audio.volume = parseFloat(volumeSlider.value);
-    audio.muted = false;
-    updateVolUI();
-  });
-
-  muteBtn.addEventListener('click', () => {
-    audio.muted = !audio.muted;
-    updateVolUI();
-  });
-
-  function updateVolUI() {
-    const v = audio.muted ? 0 : Math.round(audio.volume * 100);
-    volLabel.textContent = `${v}%`;
-    muteBtn.textContent = v === 0 ? '🔇' : v < 50 ? '🔉' : '🔊';
-  }
-
-  document.getElementById('speedSelect').addEventListener('change', (e) => {
-    audio.playbackRate = parseFloat(e.target.value);
-  });
-
-  document.getElementById('sleepSelect').addEventListener('change', (e) => {
-    clearTimeout(sleepTimeout);
-    const mins = parseInt(e.target.value, 10);
-    const status = document.getElementById('sleepStatus');
-    if (mins > 0) {
-      status.textContent = `Sleep: ${mins}m`;
-      sleepTimeout = setTimeout(() => {
-        audio.pause();
-        status.textContent = 'Sleep: Done';
-        document.getElementById('sleepSelect').value = '0';
-      }, mins * 60 * 1000);
-    } else {
-      status.textContent = 'Sleep: Off';
-    }
-  });
-
-  // --- VISUALIZER ---
-  const canvas = document.getElementById('visualizer');
-  const ctx = canvas.getContext('2d');
-  const vizModeBtn = document.getElementById('vizModeBtn');
-
-  vizModeBtn.addEventListener('click', () => {
-    vizMode = vizMode === 'spectrum' ? 'wave' : 'spectrum';
-    vizModeBtn.textContent = `Mode: ${vizMode === 'spectrum' ? 'Spectrum' : 'Waveform'}`;
-  });
-
+  // --- VISUALIZER FOR ACTIVE DECK ---
   function renderVisualizer() {
     requestAnimationFrame(renderVisualizer);
+    const active = getActiveDeck();
+    const canvas = active.ui.canvas;
+    const ctx = canvas.getContext('2d');
     const width = canvas.width = canvas.offsetWidth;
     const height = canvas.height = canvas.offsetHeight;
     ctx.fillStyle = '#090a0d';
     ctx.fillRect(0, 0, width, height);
     if (!analyser) return;
+
+    const strokeColor = active.id === 'A' ? '#38bdf8' : '#c084fc';
 
     if (vizMode === 'spectrum') {
       const bufferLength = analyser.frequencyBinCount;
@@ -1183,7 +1434,9 @@
       let x = 0;
       for (let i = 0; i < bufferLength; i++) {
         const barHeight = (dataArray[i] / 255) * height;
-        ctx.fillStyle = `hsl(${195 + (i / bufferLength) * 40}, 90%, 55%)`;
+        ctx.fillStyle = active.id === 'A'
+          ? `hsl(${195 + (i / bufferLength) * 40}, 90%, 55%)`
+          : `hsl(${270 + (i / bufferLength) * 45}, 88%, 62%)`;
         ctx.fillRect(x, height - barHeight, barWidth - 2, barHeight);
         x += barWidth;
       }
@@ -1192,7 +1445,7 @@
       const dataArray = new Uint8Array(bufferLength);
       analyser.getByteTimeDomainData(dataArray);
       ctx.lineWidth = 2;
-      ctx.strokeStyle = '#38bdf8';
+      ctx.strokeStyle = strokeColor;
       ctx.beginPath();
       const sliceWidth = width / bufferLength;
       let x = 0;
@@ -1211,23 +1464,28 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { closeAllDrawers(); return; }
     if (['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+    const d = getActiveDeck();
     switch (e.key.toLowerCase()) {
-      case ' ': e.preventDefault(); togglePlay(); break;
-      case 'arrowright': audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5); break;
-      case 'arrowleft': audio.currentTime = Math.max(0, audio.currentTime - 5); break;
+      case ' ': e.preventDefault(); d.togglePlay(); break;
+      case 'arrowright': d.audio.currentTime = Math.min(d.audio.duration || 0, d.audio.currentTime + 5); break;
+      case 'arrowleft': d.audio.currentTime = Math.max(0, d.audio.currentTime - 5); break;
       case 'arrowup':
         e.preventDefault();
-        volumeSlider.value = Math.min(1, parseFloat(volumeSlider.value) + 0.05);
-        volumeSlider.dispatchEvent(new Event('input'));
+        d.ui.volumeSlider.value = Math.min(1, parseFloat(d.ui.volumeSlider.value) + 0.05);
+        d.ui.volumeSlider.dispatchEvent(new Event('input'));
         break;
       case 'arrowdown':
         e.preventDefault();
-        volumeSlider.value = Math.max(0, parseFloat(volumeSlider.value) - 0.05);
-        volumeSlider.dispatchEvent(new Event('input'));
+        d.ui.volumeSlider.value = Math.max(0, parseFloat(d.ui.volumeSlider.value) - 0.05);
+        d.ui.volumeSlider.dispatchEvent(new Event('input'));
         break;
-      case 'm': muteBtn.click(); break;
-      case 'n': playNext(); break;
-      case 'p': document.getElementById('prevBtn').click(); break;
+      case 'm': d.ui.muteBtn.click(); break;
+      case 'n': d.playNext(); break;
+      case 'p': d.ui.prevBtn.click(); break;
+      case 'tab':
+        e.preventDefault();
+        shiftDeckBtn.click();
+        break;
     }
   });
 </script>
