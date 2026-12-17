@@ -39,6 +39,68 @@
     padding: 4px 2px;
   }
   header h1 { font-size: 1.1rem; letter-spacing: 0.5px; }
+
+  /* Shared Library Bar */
+  .library {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .lib-top {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .lib-search {
+    flex: 1;
+    min-width: 160px;
+    background: #12151b;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 0.82rem;
+  }
+  .lib-list {
+    max-height: 140px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .lib-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background: #12151b;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+  }
+  .lib-item span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+  }
+  .lib-send {
+    border: none;
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    color: #000;
+  }
+  .lib-send.a { background: var(--deck-a); }
+  .lib-send.b { background: var(--deck-b); }
+
   .decks {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -62,6 +124,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
   }
   .deck-label { font-weight: 700; font-size: 0.9rem; letter-spacing: 1px; }
   .deck.a .deck-label { color: var(--deck-a); }
@@ -72,10 +136,20 @@
     border: 1px solid var(--border);
     padding: 6px 10px;
     border-radius: 6px;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     cursor: pointer;
+    white-space: nowrap;
   }
   input[type="file"] { display: none; }
+  .quick-select {
+    background: #12151b;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    width: 100%;
+  }
   .track-name {
     font-size: 0.85rem;
     color: var(--muted);
@@ -186,16 +260,31 @@
 <div class="app">
   <header>
     <h1>Dual-Deck DJ Mixer</h1>
-    <span style="font-size:0.75rem;color:var(--muted);" id="status">Load tracks to start</span>
+    <span style="font-size:0.75rem;color:var(--muted);" id="status">Load a folder or files to start</span>
   </header>
+
+  <!-- SHARED MUSIC LIBRARY -->
+  <div class="library">
+    <div class="lib-top">
+      <label class="file-btn">Load Folder <input type="file" id="libFolder" accept="audio/*" webkitdirectory directory multiple></label>
+      <label class="file-btn">Add Multiple Files <input type="file" id="libMulti" accept="audio/*" multiple></label>
+      <input type="text" class="lib-search" id="libSearch" placeholder="Search loaded tracks...">
+    </div>
+    <div class="lib-list" id="libList">
+      <div style="font-size:0.78rem;color:var(--muted);padding:2px 0;">No tracks loaded yet. Tap "Load Folder" or "Add Multiple Files" to browse inside the app.</div>
+    </div>
+  </div>
 
   <div class="decks">
     <!-- DECK A -->
     <div class="deck a">
       <div class="deck-head">
         <span class="deck-label">DECK A</span>
-        <label class="file-btn">Load Music <input type="file" id="fileA" accept="audio/*"></label>
+        <label class="file-btn">Single File <input type="file" id="fileA" accept="audio/*"></label>
       </div>
+      <select class="quick-select" id="listA">
+        <option value="">-- Quick pick from library --</option>
+      </select>
       <div class="track-name" id="nameA">No track loaded</div>
       <div class="slider-group">
         <input type="range" id="seekA" min="0" max="100" value="0" step="0.1">
@@ -219,8 +308,11 @@
     <div class="deck b">
       <div class="deck-head">
         <span class="deck-label">DECK B</span>
-        <label class="file-btn">Load Music <input type="file" id="fileB" accept="audio/*"></label>
+        <label class="file-btn">Single File <input type="file" id="fileB" accept="audio/*"></label>
       </div>
+      <select class="quick-select" id="listB">
+        <option value="">-- Quick pick from library --</option>
+      </select>
       <div class="track-name" id="nameB">No track loaded</div>
       <div class="slider-group">
         <input type="range" id="seekB" min="0" max="100" value="0" step="0.1">
@@ -271,6 +363,9 @@
   let audioCtx = null;
   let nodes = {};
   let fadeAnim = null;
+  let deckUrls = { A: null, B: null };
+  let libraryFiles = [];
+  const audioExts = /\.(mp3|wav|ogg|m4a|aac|flac|opus|webm)$/i;
 
   function initAudio() {
     if (audioCtx) {
@@ -292,7 +387,6 @@
     applyCrossfade(parseFloat(document.getElementById('crossfader').value));
   }
 
-  // Equal-power crossfade curve (prevents volume dip in the middle)
   function applyCrossfade(val) {
     if (!audioCtx) return;
     const gainA = Math.cos(val * 0.5 * Math.PI);
@@ -309,9 +403,97 @@
     return `${m}:${s}`;
   }
 
+  function loadFileToDeck(id, file) {
+    if (!file) return;
+    initAudio();
+    if (deckUrls[id]) URL.revokeObjectURL(deckUrls[id]);
+    deckUrls[id] = URL.createObjectURL(file);
+
+    const audioEl = document.getElementById('audio' + id);
+    const nameEl = document.getElementById('name' + id);
+    const playBtn = document.getElementById('play' + id);
+
+    audioEl.src = deckUrls[id];
+    audioEl.load();
+    nameEl.textContent = file.name.replace(/\.[^/.]+$/, '');
+    playBtn.textContent = 'PLAY';
+    playBtn.classList.remove('playing');
+    document.getElementById('status').textContent = `Loaded on Deck ${id}`;
+  }
+
+  function addFilesToLibrary(fileList) {
+    const incoming = Array.from(fileList).filter(
+      f => f.type.startsWith('audio/') || audioExts.test(f.name)
+    );
+    if (!incoming.length) return;
+
+    // Avoid simple duplicates by name + size
+    const existingKeys = new Set(libraryFiles.map(f => `${f.name}_${f.size}`));
+    incoming.forEach(f => {
+      const key = `${f.name}_${f.size}`;
+      if (!existingKeys.has(key)) {
+        libraryFiles.push(f);
+        existingKeys.add(key);
+      }
+    });
+
+    libraryFiles.sort((a, b) => a.name.localeCompare(b.name));
+    renderLibrary();
+    document.getElementById('status').textContent = `${libraryFiles.length} track(s) in library`;
+  }
+
+  function renderLibrary() {
+    const query = document.getElementById('libSearch').value.trim().toLowerCase();
+    const listEl = document.getElementById('libList');
+    const selectA = document.getElementById('listA');
+    const selectB = document.getElementById('listB');
+
+    const prevA = selectA.value;
+    const prevB = selectB.value;
+
+    const headerOpt = `<option value="">-- Quick pick (${libraryFiles.length} tracks) --</option>`;
+    selectA.innerHTML = headerOpt;
+    selectB.innerHTML = headerOpt;
+
+    listEl.innerHTML = '';
+    let shown = 0;
+
+    libraryFiles.forEach((file, idx) => {
+      const cleanName = file.name.replace(/\.[^/.]+$/, '');
+      const optHTML = `<option value="${idx}">${cleanName}</option>`;
+      selectA.insertAdjacentHTML('beforeend', optHTML);
+      selectB.insertAdjacentHTML('beforeend', optHTML);
+
+      if (query && !cleanName.toLowerCase().includes(query)) return;
+      shown++;
+
+      const row = document.createElement('div');
+      row.className = 'lib-item';
+      row.innerHTML = `
+        <span title="${cleanName}">${cleanName}</span>
+        <button class="lib-send a" type="button">→ A</button>
+        <button class="lib-send b" type="button">→ B</button>
+      `;
+      row.querySelector('.a').addEventListener('click', () => loadFileToDeck('A', file));
+      row.querySelector('.b').addEventListener('click', () => loadFileToDeck('B', file));
+      listEl.appendChild(row);
+    });
+
+    if (!shown) {
+      listEl.innerHTML = '<div style="font-size:0.78rem;color:var(--muted);padding:2px 0;">No matching tracks found.</div>';
+    }
+
+    if (prevA !== '') selectA.value = prevA;
+    if (prevB !== '') selectB.value = prevB;
+  }
+
+  document.getElementById('libFolder').addEventListener('change', e => addFilesToLibrary(e.target.files));
+  document.getElementById('libMulti').addEventListener('change', e => addFilesToLibrary(e.target.files));
+  document.getElementById('libSearch').addEventListener('input', renderLibrary);
+
   function setupDeck(id) {
     const fileInput = document.getElementById('file' + id);
-    const nameEl = document.getElementById('name' + id);
+    const quickList = document.getElementById('list' + id);
     const audioEl = document.getElementById('audio' + id);
     const playBtn = document.getElementById('play' + id);
     const cueBtn = document.getElementById('cue' + id);
@@ -323,19 +505,15 @@
     const spdEl = document.getElementById('spd' + id);
     const spdVal = document.getElementById('spdVal' + id);
 
-    let objectUrl = null;
     fileInput.addEventListener('change', e => {
       const file = e.target.files[0];
       if (!file) return;
-      initAudio();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      objectUrl = URL.createObjectURL(file);
-      audioEl.src = objectUrl;
-      audioEl.load();
-      nameEl.textContent = file.name;
-      playBtn.textContent = 'PLAY';
-      playBtn.classList.remove('playing');
-      document.getElementById('status').textContent = `Loaded on Deck ${id}`;
+      loadFileToDeck(id, file);
+    });
+
+    quickList.addEventListener('change', () => {
+      const file = libraryFiles[quickList.value];
+      if (file) loadFileToDeck(id, file);
     });
 
     playBtn.addEventListener('click', () => {
